@@ -1,9 +1,7 @@
-import streamlit as st
+ import streamlit as st
 import pandas as pd
 import datetime
-import smtplib
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
+from core import load_data, save_data, get_expiry_status, get_stock_status, send_smtp_email
 
 # ==========================================
 # 1. 頁面基本設定
@@ -14,7 +12,6 @@ st.set_page_config(
     layout="wide"
 )
 
-# A4 橫向報表與預警卡片 CSS 樣式
 custom_css = """
 <style>
     :root {
@@ -24,7 +21,6 @@ custom_css = """
         --alt-row-bg: #fdfdfd;
         --border-color: #c8e6c9;
     }
-
     .a4-container {
         background-color: #ffffff;
         width: 100%;
@@ -36,22 +32,17 @@ custom_css = """
         border: 1px solid #e0e0e0;
         font-family: "PingFang TC", "Microsoft JhengHei", sans-serif;
     }
-
     .report-header { text-align: center; margin-bottom: 20px; border-bottom: 2px solid var(--primary-green); padding-bottom: 10px; }
     .report-title { font-size: 22px; font-weight: 700; color: var(--primary-green); letter-spacing: 1px; }
     .report-meta { font-size: 13px; color: #555555; margin-top: 6px; display: flex; justify-content: space-between; }
-
     .report-table { width: 100%; border-collapse: collapse; font-size: 11px; color: #333333; margin-top: 10px; }
     .report-table th { background-color: var(--header-bg); color: var(--header-text); font-weight: 600; padding: 6px 3px; border: 1px solid var(--border-color); text-align: center; vertical-align: middle; white-space: pre-line; }
     .report-table td { padding: 5px 3px; border: 1px solid #e0e0e0; text-align: center; vertical-align: middle; }
     .report-table tr:nth-child(even) { background-color: var(--alt-row-bg); }
-    
     .text-left { text-align: left !important; padding-left: 6px !important; }
     .font-bold { font-weight: bold; }
     .bg-stock { background-color: #e8f5e9 !important; color: #1b5e20; font-weight: bold; }
-
     .sign-section { margin-top: 30px; display: flex; justify-content: space-between; font-size: 13px; color: #444; padding: 0 10px; }
-
     @media print {
         @page { size: A4 landscape; margin: 6mm; }
         section[data-testid="stSidebar"], .stButton, header, footer { display: none !important; }
@@ -60,106 +51,20 @@ custom_css = """
 </style>
 """
 
-# ==========================================
-# 2. 61 項衛材資料初始化
-# ==========================================
+# 載入持久化資料
 if 'items_dataset' not in st.session_state:
-    st.session_state.items_dataset = [
-        {"品名": "3M 1吋膠帶 (12捲/盒)", "單位": "捲", "p1": 132, "p2": 128, "u1": 4, "p3": 120, "u2": 8, "p4": 120, "u3": 0, "p5": 120, "u4": 0, "p6": 120, "u5": 0, "p7": 108, "u6": 1, "總使用量": 13, "有限期限/數量": "202802/1\n202909/3\n203003/4"},
-        {"品名": "3M 1吋膠帶 (含切台)", "單位": "捲", "p1": 26, "p2": 26, "u1": 0, "p3": 26, "u2": 0, "p4": 26, "u3": 0, "p5": 26, "u4": 0, "p6": 26, "u5": 0, "p7": 25, "u6": 1, "總使用量": 1, "有限期限/數量": "20251127/25"},
-        {"品名": "3M彈繃3吋 (捲)", "單位": "捲", "p1": 55, "p2": 51, "u1": 4, "p3": 46, "u2": 5, "p4": 46, "u3": 0, "p5": 40, "u4": 6, "p6": 36, "u5": 4, "p7": 34, "u6": 2, "總使用量": 21, "有限期限/數量": "20260321/11\n20300609/23"},
-        {"品名": "3吋棉棒 （10枝/包）", "單位": "包", "p1": 115, "p2": 110, "u1": 5, "p3": 110, "u2": 0, "p4": 110, "u3": 0, "p5": 110, "u4": 0, "p6": 110, "u5": 0, "p7": 110, "u6": 0, "總使用量": 5, "有限期限/數量": "20260815/85\n20281105/25"},
-        {"品名": "ENT棉棒(10包)", "單位": "包", "p1": 19, "p2": 19, "u1": 0, "p3": 19, "u2": 0, "p4": 19, "u3": 0, "p5": 17, "u4": 2, "p6": 10, "u5": 7, "p7": 5, "u6": 2, "總使用量": 11, "有限期限/數量": "20260927/19"},
-        {"品名": "口腔棉棒 (10枝/包)", "單位": "包", "p1": 730, "p2": 700, "u1": 30, "p3": 680, "u2": 20, "p4": 680, "u3": 0, "p5": 660, "u4": 20, "p6": 640, "u5": 20, "p7": 600, "u6": 40, "總使用量": 130, "有限期限/數量": "20270705/100\n20280826/500"},
-        {"品名": "普通棉棒 (10枝/包)", "單位": "包", "p1": 320, "p2": 300, "u1": 20, "p3": 280, "u2": 20, "p4": 270, "u3": 10, "p5": 260, "u4": 10, "p6": 220, "u5": 40, "p7": 83, "u6": 137, "總使用量": 237, "有限期限/數量": "20280806/83"},
-        {"品名": "沖洗棉棒 (5枝/包)", "單位": "包", "p1": 400, "p2": 300, "u1": 100, "p3": 250, "u2": 50, "p4": 250, "u3": 0, "p5": 250, "u4": 0, "p6": 225, "u5": 25, "p7": 200, "u6": 25, "總使用量": 200, "有限期限/數量": "20270911/100\n20280602/50\n20280503/50"},
-        {"品名": "優碘 (30ml/瓶)", "單位": "瓶", "p1": 19, "p2": 18, "u1": 1, "p3": 18, "u2": 0, "p4": 18, "u3": 0, "p5": 0, "u4": 18, "p6": 0, "u5": 0, "p7": 0, "u6": 0, "總使用量": 19, "有限期限/數量": "-"},
-        {"品名": "優碘 200ml/瓶", "單位": "瓶", "p1": 2, "p2": 2, "u1": 0, "p3": 2, "u2": 0, "p4": 2, "u3": 0, "p5": 2, "u4": 0, "p6": 0, "u5": 2, "p7": 0, "u6": 0, "總使用量": 2, "有限期限/數量": "-"},
-        {"品名": "綠油精", "單位": "瓶", "p1": 14, "p2": 0, "u1": 14, "p3": 0, "u2": 0, "p4": 0, "u3": 0, "p5": 0, "u4": 0, "p6": 0, "u5": 0, "p7": 0, "u6": 0, "總使用量": 14, "有限期限/數量": "-"},
-        {"品名": "歐斯淨氧氣隨身瓶", "單位": "瓶", "p1": 5, "p2": 4, "u1": 1, "p3": 4, "u2": 0, "p4": 4, "u3": 0, "p5": 4, "u4": 0, "p6": 4, "u5": 0, "p7": 4, "u6": 0, "總使用量": 1, "有限期限/數量": "202704/4"},
-        {"品名": "軟式護木 (手/小腿)", "單位": "個", "p1": 6, "p2": 6, "u1": 0, "p3": 6, "u2": 0, "p4": 6, "u3": 0, "p5": 6, "u4": 0, "p6": 6, "u5": 0, "p7": 6, "u6": 0, "總使用量": 0, "有限期限/數量": "-"},
-        {"品名": "軟式護木 (大腿)", "單位": "個", "p1": 1, "p2": 1, "u1": 0, "p3": 1, "u2": 0, "p4": 1, "u3": 0, "p5": 1, "u4": 0, "p6": 1, "u5": 0, "p7": 1, "u6": 0, "總使用量": 0, "有限期限/數量": "-"},
-        {"品名": "手臂吊帶", "單位": "條", "p1": 30, "p2": 30, "u1": 0, "p3": 30, "u2": 0, "p4": 30, "u3": 0, "p5": 30, "u4": 0, "p6": 30, "u5": 0, "p7": 30, "u6": 0, "總使用量": 0, "有限期限/數量": "-"},
-        {"品名": "三角巾", "單位": "條", "p1": 15, "p2": 15, "u1": 0, "p3": 15, "u2": 0, "p4": 15, "u3": 0, "p5": 15, "u4": 0, "p6": 15, "u5": 0, "p7": 15, "u6": 0, "總使用量": 0, "有限期限/數量": "-"},
-        {"品名": "冰袋 (冰敷用)", "單位": "個", "p1": 8, "p2": 8, "u1": 0, "p3": 8, "u2": 0, "p4": 8, "u3": 0, "p5": 8, "u4": 0, "p6": 8, "u5": 0, "p7": 8, "u6": 0, "總使用量": 0, "有限期限/數量": "-"},
-        {"品名": "冰熱敷袋 塑膠大", "單位": "個", "p1": 39, "p2": 37, "u1": 2, "p3": 32, "u2": 5, "p4": 29, "u3": 3, "p5": 27, "u4": 2, "p6": 23, "u5": 4, "p7": 20, "u6": 3, "總使用量": 19, "有限期限/數量": "-"},
-        {"品名": "冰熱敷袋 塑膠小", "單位": "個", "p1": 1, "p2": 1, "u1": 0, "p3": 1, "u2": 0, "p4": 1, "u3": 0, "p5": 1, "u4": 0, "p6": 1, "u5": 0, "p7": 1, "u6": 0, "總使用量": 0, "有限期限/數量": "-"},
-        {"品名": "免洗枕頭套", "單位": "個", "p1": 50, "p2": 30, "u1": 20, "p3": 20, "u2": 10, "p4": 10, "u3": 10, "p5": 0, "u4": 10, "p6": 0, "u5": 0, "p7": 0, "u6": 0, "總使用量": 50, "有限期限/數量": "-"},
-        {"品名": "免洗床單", "單位": "個", "p1": 420, "p2": 420, "u1": 0, "p3": 410, "u2": 10, "p4": 410, "u3": 0, "p5": 410, "u4": 0, "p6": 400, "u5": 10, "p7": 400, "u6": 0, "總使用量": 20, "有限期限/數量": "-"},
-        {"品名": "紙尿壺", "單位": "個", "p1": 1500, "p2": 1400, "u1": 100, "p3": 1200, "u2": 200, "p4": 1100, "u3": 100, "p5": 1000, "u4": 100, "p6": 800, "u5": 200, "p7": 700, "u6": 100, "總使用量": 800, "有限期限/數量": "-"},
-        {"品名": "塑膠便盆", "單位": "個", "p1": 150, "p2": 140, "u1": 10, "p3": 130, "u2": 10, "p4": 120, "u3": 10, "p5": 110, "u4": 10, "p6": 100, "u5": 10, "p7": 90, "u6": 10, "總使用量": 60, "有限期限/數量": "-"},
-        {"品名": "塑膠藥杯", "單位": "個", "p1": 32, "p2": 32, "u1": 0, "p3": 32, "u2": 0, "p4": 32, "u3": 0, "p5": 32, "u4": 0, "p6": 32, "u5": 0, "p7": 32, "u6": 0, "總使用量": 0, "有限期限/數量": "-"},
-        {"品名": "紙藥杯", "單位": "個", "p1": 8, "p2": 8, "u1": 0, "p3": 8, "u2": 0, "p4": 8, "u3": 0, "p5": 8, "u4": 0, "p6": 8, "u5": 0, "p7": 8, "u6": 0, "總使用量": 0, "有限期限/數量": "-"},
-        {"品名": "壓舌板", "單位": "支", "p1": 250, "p2": 250, "u1": 0, "p3": 250, "u2": 0, "p4": 250, "u3": 0, "p5": 250, "u4": 0, "p6": 250, "u5": 0, "p7": 250, "u6": 0, "總使用量": 0, "有限期限/數量": "20271105/250"},
-        {"品名": "體溫計感溫套", "單位": "個", "p1": 80, "p2": 70, "u1": 10, "p3": 60, "u2": 10, "p4": 50, "u3": 10, "p5": 40, "u4": 10, "p6": 30, "u5": 10, "p7": 20, "u6": 10, "總使用量": 60, "有限期限/數量": "-"},
-        {"品名": "耳溫槍專用保護套", "單位": "盒", "p1": 50, "p2": 45, "u1": 5, "p3": 40, "u2": 5, "p4": 35, "u3": 5, "p5": 30, "u4": 5, "p6": 25, "u5": 5, "p7": 20, "u6": 5, "總使用量": 30, "有限期限/數量": "-"},
-        {"品名": "洗眼壺", "單位": "個", "p1": 12, "p2": 12, "u1": 0, "p3": 12, "u2": 0, "p4": 12, "u3": 0, "p5": 12, "u4": 0, "p6": 12, "u5": 0, "p7": 12, "u6": 0, "總使用量": 0, "有限期限/數量": "-"},
-        {"品名": "洗眼杯", "單位": "個", "p1": 6, "p2": 6, "u1": 0, "p3": 6, "u2": 0, "p4": 6, "u3": 0, "p5": 6, "u4": 0, "p6": 6, "u5": 0, "p7": 6, "u6": 0, "總使用量": 0, "有限期限/數量": "-"},
-        {"品名": "生理食鹽水 (20ml)", "單位": "支", "p1": 85, "p2": 80, "u1": 5, "p3": 75, "u2": 5, "p4": 70, "u3": 5, "p5": 65, "u4": 5, "p6": 60, "u5": 5, "p7": 55, "u6": 5, "總使用量": 30, "有限期限/數量": "20261112/55"},
-        {"品名": "生理食鹽水 (500ml)", "單位": "瓶", "p1": 35, "p2": 30, "u1": 5, "p3": 25, "u2": 5, "p4": 20, "u3": 5, "p5": 15, "u4": 5, "p6": 10, "u5": 5, "p7": 5, "u6": 5, "總使用量": 30, "有限期限/數量": "20270315/5"},
-        {"品名": "酒精綿片 (100片/盒)", "單位": "盒", "p1": 22, "p2": 22, "u1": 0, "p3": 20, "u2": 2, "p4": 20, "u3": 0, "p5": 18, "u4": 2, "p6": 18, "u5": 0, "p7": 15, "u6": 3, "總使用量": 7, "有限期限/數量": "20280120/15"},
-        {"品名": "克膚寧 (傷口噴劑)", "單位": "瓶", "p1": 40, "p2": 38, "u1": 2, "p3": 35, "u2": 3, "p4": 32, "u3": 3, "p5": 30, "u4": 2, "p6": 28, "u5": 2, "p7": 25, "u6": 3, "總使用量": 15, "有限期限/數量": "20260930/25"},
-        {"品名": "白藥水 (廣效抗生素外用藥)", "單位": "瓶", "p1": 18, "p2": 18, "u1": 0, "p3": 16, "u2": 2, "p4": 16, "u3": 0, "p5": 15, "u4": 1, "p6": 15, "u5": 0, "p7": 12, "u6": 3, "總使用量": 6, "有限期限/數量": "20270510/12"},
-        {"品名": "萬應白花油", "單位": "瓶", "p1": 25, "p2": 24, "u1": 1, "p3": 22, "u2": 2, "p4": 20, "u3": 2, "p5": 19, "u4": 1, "p6": 18, "u5": 1, "p7": 16, "u6": 2, "總使用量": 9, "有限期限/數量": "20290401/16"},
-        {"品名": "曼秀雷敦軟膏", "單位": "瓶", "p1": 30, "p2": 28, "u1": 2, "p3": 26, "u2": 2, "p4": 25, "u3": 1, "p5": 23, "u4": 2, "p6": 20, "u5": 3, "p7": 18, "u6": 2, "總使用量": 12, "有限期限/數量": "20281215/18"},
-        {"品名": "面邦乳膏 (燙傷軟膏)", "單位": "條", "p1": 50, "p2": 46, "u1": 4, "p3": 42, "u2": 4, "p4": 38, "u3": 4, "p5": 35, "u4": 3, "p6": 30, "u5": 5, "p7": 26, "u6": 4, "總使用量": 24, "有限期限/數量": "20270822/26"},
-        {"品名": "擦傷消炎膏", "單位": "條", "p1": 15, "p2": 15, "u1": 0, "p3": 14, "u2": 1, "p4": 14, "u3": 0, "p5": 13, "u4": 1, "p6": 12, "u5": 1, "p7": 10, "u6": 2, "總使用量": 5, "有限期限/數量": "20261018/10"},
-        {"品名": "透氣紗布 2x2 (包)", "單位": "包", "p1": 100, "p2": 95, "u1": 5, "p3": 90, "u2": 5, "p4": 85, "u3": 5, "p5": 80, "u4": 5, "p6": 75, "u5": 5, "p7": 70, "u6": 5, "總使用量": 30, "有限期限/數量": "20280310/70"},
-        {"品名": "透氣紗布 3x3 (包)", "單位": "包", "p1": 120, "p2": 110, "u1": 10, "p3": 100, "u2": 10, "p4": 90, "u3": 10, "p5": 80, "u4": 10, "p6": 70, "u5": 10, "p7": 60, "u6": 10, "總使用量": 60, "有限期限/數量": "20280512/60"},
-        {"品名": "透氣紗布 4x4 (包)", "單位": "包", "p1": 150, "p2": 135, "u1": 15, "p3": 120, "u2": 15, "p4": 105, "u3": 15, "p5": 90, "u4": 15, "p6": 75, "u5": 15, "p7": 60, "u6": 15, "總使用量": 90, "有限期限/數量": "20280720/60"},
-        {"品名": "滅菌紗布塊 4x4 (包)", "單位": "包", "p1": 40, "p2": 38, "u1": 2, "p3": 35, "u2": 3, "p4": 32, "u3": 3, "p5": 30, "u4": 2, "p6": 26, "u5": 4, "p7": 22, "u6": 4, "總使用量": 18, "有限期限/數量": "20271130/22"},
-        {"品名": "OK繃 標準型 (片)", "單位": "片", "p1": 200, "p2": 190, "u1": 10, "p3": 180, "u2": 10, "p4": 170, "u3": 10, "p5": 160, "u4": 10, "p6": 150, "u5": 10, "p7": 140, "u6": 10, "總使用量": 60, "有限期限/數量": "20290115/140"},
-        {"品名": "OK繃 防水型 (片)", "單位": "片", "p1": 80, "p2": 75, "u1": 5, "p3": 70, "u2": 5, "p4": 65, "u3": 5, "p5": 60, "u4": 5, "p6": 55, "u5": 5, "p7": 50, "u6": 5, "總使用量": 30, "有限期限/數量": "20281020/50"},
-        {"品名": "網狀繃帶 (號/肢)", "單位": "捲", "p1": 50, "p2": 48, "u1": 2, "p3": 45, "u2": 3, "p4": 42, "u3": 3, "p5": 40, "u4": 2, "p6": 38, "u5": 2, "p7": 35, "u6": 3, "總使用量": 15, "有限期限/數量": "20280618/35"},
-        {"品名": "彈性繃帶 2吋", "單位": "捲", "p1": 30, "p2": 29, "u1": 1, "p3": 28, "u2": 1, "p4": 26, "u3": 2, "p5": 25, "u4": 1, "p6": 24, "u5": 1, "p7": 22, "u6": 2, "總使用量": 8, "有限期限/數量": "20290210/22"},
-        {"品名": "彈性繃帶 4吋", "單位": "捲", "p1": 25, "p2": 24, "u1": 1, "p3": 22, "u2": 2, "p4": 21, "u3": 1, "p5": 20, "u4": 1, "p6": 18, "u5": 2, "p7": 16, "u6": 2, "總使用量": 9, "有限期限/數量": "20290315/16"},
-        {"品名": "自黏繃帶 2吋", "單位": "捲", "p1": 60, "p2": 58, "u1": 2, "p3": 55, "u2": 3, "p4": 52, "u3": 3, "p5": 50, "u4": 2, "p6": 48, "u5": 2, "p7": 45, "u6": 3, "總使用量": 15, "有限期限/數量": "20280912/45"},
-        {"品名": "止血帶", "單位": "條", "p1": 18, "p2": 18, "u1": 0, "p3": 17, "u2": 1, "p4": 16, "u3": 1, "p5": 16, "u4": 0, "p6": 15, "u5": 1, "p7": 14, "u6": 1, "總使用量": 4, "有限期限/數量": "-"},
-        {"品名": "急救包 (可攜式)", "單位": "個", "p1": 10, "p2": 10, "u1": 0, "p3": 10, "u2": 0, "p4": 10, "u3": 0, "p5": 10, "u4": 0, "p6": 10, "u5": 0, "p7": 10, "u6": 0, "總使用量": 0, "有限期限/數量": "-"},
-        {"品名": "額溫槍", "單位": "支", "p1": 15, "p2": 14, "u1": 1, "p3": 14, "u2": 0, "p4": 13, "u3": 1, "p5": 13, "u4": 0, "p6": 12, "u5": 1, "p7": 12, "u6": 0, "總使用量": 3, "有限期限/數量": "-"},
-        {"品名": "耳溫槍", "單位": "支", "p1": 8, "p2": 8, "u1": 0, "p3": 8, "u2": 0, "p4": 8, "u3": 0, "p5": 8, "u4": 0, "p6": 8, "u5": 0, "p7": 8, "u6": 0, "總使用量": 0, "有限期限/數量": "-"},
-        {"品名": "手臂式血壓計", "單位": "台", "p1": 6, "p2": 6, "u1": 0, "p3": 6, "u2": 0, "p4": 6, "u3": 0, "p5": 6, "u4": 0, "p6": 6, "u5": 0, "p7": 6, "u6": 0, "總使用量": 0, "有限期限/數量": "-"},
-        {"品名": "醫用手套 (盒/S)", "單位": "盒", "p1": 25, "p2": 24, "u1": 1, "p3": 22, "u2": 2, "p4": 20, "u3": 2, "p5": 18, "u4": 2, "p6": 16, "u5": 2, "p7": 15, "u6": 1, "總使用量": 10, "有限期限/數量": "20281130/15"},
-        {"品名": "醫用手套 (盒/M)", "單位": "盒", "p1": 30, "p2": 28, "u1": 2, "p3": 26, "u2": 2, "p4": 24, "u3": 2, "p5": 22, "u4": 2, "p6": 20, "u5": 2, "p7": 18, "u6": 2, "總使用量": 12, "有限期限/數量": "20281210/18"},
-        {"品名": "醫用手套 (盒/L)", "單位": "盒", "p1": 20, "p2": 19, "u1": 1, "p3": 18, "u2": 1, "p4": 17, "u3": 1, "p5": 16, "u4": 1, "p6": 15, "u5": 1, "p7": 14, "u6": 1, "總使用量": 6, "有限期限/數量": "20290105/14"},
-        {"品名": "醫用口罩 (50片/盒)", "單位": "盒", "p1": 50, "p2": 48, "u1": 2, "p3": 45, "u2": 3, "p4": 42, "u3": 3, "p5": 40, "u4": 2, "p6": 38, "u5": 2, "p7": 35, "u6": 3, "總使用量": 15, "有限期限/數量": "20290520/35"},
-        {"品名": "防護面罩", "單位": "個", "p1": 12, "p2": 12, "u1": 0, "p3": 11, "u2": 1, "p4": 11, "u3": 0, "p5": 10, "u4": 1, "p6": 10, "u5": 0, "p7": 9, "u6": 1, "總使用量": 3, "有限期限/數量": "-"},
-        {"品名": "廢棄物處置袋", "單位": "個", "p1": 150, "p2": 140, "u1": 10, "p3": 130, "u2": 10, "p4": 120, "u3": 10, "p5": 110, "u4": 10, "p6": 100, "u5": 10, "p7": 90, "u6": 10, "總使用量": 60, "有限期限/數量": "-"}
-    ]
+    st.session_state.items_dataset = load_data()
 
 df_all = pd.DataFrame(st.session_state.items_dataset)
 
-# 自動解析效期與計算狀態
-def get_item_status(exp_str):
-    if not exp_str or exp_str == "-":
-        return "🟢 效期正常"
-    lines = str(exp_str).split('\n')
-    first_exp = lines[0].split('/')[0].strip()
-    
-    if len(first_exp) == 8:
-        formatted_date = f"{first_exp[:4]}-{first_exp[4:6]}-{first_exp[6:]}"
-    elif len(first_exp) == 6:
-        formatted_date = f"{first_exp[:4]}-{first_exp[4:6]}-28"
-    else:
-        return "🟢 效期正常"
-        
-    try:
-        exp_dt = pd.to_datetime(formatted_date)
-        today = pd.to_datetime(datetime.date.today())
-        diff_days = (exp_dt - today).days
-        if diff_days < 0:
-            return "🔴 已過期 (需報銷)"
-        elif diff_days <= 180:
-            return f"🟠 即將到期 ({diff_days}天後)"
-        else:
-            return "🟢 效期正常"
-    except:
-        return "🟢 效期正常"
-
-df_all['效期狀態'] = df_all['有限期限/數量'].apply(get_item_status)
+# 計算全批號最急迫效期與低庫存狀態
+expiry_results = df_all['有限期限/數量'].apply(get_expiry_status)
+df_all['效期狀態'] = [res[0] for res in expiry_results]
+df_all['剩餘天數'] = [res[1] for res in expiry_results]
+df_all['庫存狀態'] = df_all.apply(lambda r: get_stock_status(r['p7'], r.get('安全庫存', 5)), axis=1)
 
 # ==========================================
-# 3. 側邊欄與導覽
+# 2. 側邊欄導覽
 # ==========================================
 st.sidebar.title("🩹 衛材盤點與預警系統")
 st.sidebar.caption("國立臺北大學衛生保健組")
@@ -167,73 +72,96 @@ menu = st.sidebar.radio(
     "功能選單",
     (
         "📝 每月盤點與進出登記", 
-        "⏰ 衛材效期預警與 Email 提醒",
+        "⏰ 效期與低庫存預警 (Email)",
         "📋 學期衛材統計大表 (A4)"
     ),
     index=0
 )
 
+# 月份與大表欄位精準對應表（解決先前月份選單無作用的問題）
+MONTH_FIELD_MAP = {
+    "2月 (第2學期期初)": ("p1", "p2", "u1"),
+    "3月": ("p2", "p3", "u2"),
+    "4月": ("p3", "p4", "u3"),
+    "5月": ("p4", "p5", "u4"),
+    "6月": ("p5", "p6", "u5"),
+    "7月 (第2學期期末)": ("p6", "p7", "u6"),
+    "8月 (第1學期期初)": ("p1", "p2", "u1"),
+    "9月": ("p2", "p3", "u2"),
+    "10月": ("p3", "p4", "u3"),
+    "11月": ("p4", "p5", "u4"),
+    "12月": ("p5", "p6", "u5"),
+    "1月 (第1學期期末)": ("p6", "p7", "u6"),
+}
+
 # ==========================================
-# 4. 功能 1：📝 每月盤點與進出登記
+# 3. 功能 1：📝 每月盤點與進出登記
 # ==========================================
 if menu == "📝 每月盤點與進出登記":
     st.title("📝 每月衛材實體盤點與異動登記")
-    st.caption("填寫「本月進貨量」、「過期報銷量」與「現場實際剩餘量」，系統會自動算當月消耗量！")
+    st.caption("選擇盤點月份並填寫異動數量，系統將自動寫入本地資料庫並同步更新學期統計大表。")
 
     with st.form("simple_check_form"):
         col1, col2 = st.columns(2)
         
         with col1:
-            check_month = st.selectbox("盤點月份", [f"{m}月" for m in range(1, 13)], index=1)
-            item_selected = st.selectbox("選擇衛材品項", df_all['品名'].tolist())
+            check_month = st.selectbox("盤點月份", list(MONTH_FIELD_MAP.keys()), index=5)
+            prev_p_col, curr_p_col, curr_u_col = MONTH_FIELD_MAP[check_month]
             
+            item_selected = st.selectbox("選擇衛材品項", df_all['品名'].tolist())
             current_item = df_all[df_all['品名'] == item_selected].iloc[0]
-            start_qty = current_item['p7']
+            
+            start_qty = int(current_item[prev_p_col])
             unit = current_item['單位']
             
-            st.info(f"📌 **{item_selected}** 目前期初帳面庫存：**{start_qty} {unit}**")
-            st.caption(f"目前效期狀態：{current_item['效期狀態']}")
+            st.info(f"📌 **{item_selected}** ({check_month}) 期初帳面庫存：**{start_qty} {unit}**")
+            st.caption(f"目前效期：{current_item['效期狀態']} ｜ 庫存：{current_item['庫存狀態']}")
 
         with col2:
-            buy_qty = st.number_input("➕ 本月進貨/採購量 (無進貨請保持0)", min_value=0, value=0)
-            waste_qty = st.number_input("✖️ 本月過期報銷/損耗量 (無損耗請保持0)", min_value=0, value=0)
-            
-            real_qty = st.number_input(f"🔍 本月現場實際剩餘量 ({unit})", min_value=0, value=int(start_qty + buy_qty - waste_qty))
+            buy_qty = st.number_input("➕ 本月進貨/採購量", min_value=0, value=0)
+            waste_qty = st.number_input("✖️ 本月過期報銷/損耗量", min_value=0, value=0)
+            real_qty = st.number_input(f"🔍 本月現場實際剩餘量 ({unit})", min_value=0, value=int(current_item[curr_p_col]))
 
             calculated_usage = start_qty + buy_qty - waste_qty - real_qty
             
             if calculated_usage >= 0:
-                st.success(f"🧮 系統自動計算本月消耗量：**{calculated_usage} {unit}**")
+                st.success(f"🧮 系統計算本月實際消耗量：**{calculated_usage} {unit}**（含報銷總耗用：{calculated_usage + waste_qty} {unit}）")
             else:
-                st.warning(f"⚠️ 注意：現場實查剩餘量高於期初+進貨，將自動校正庫存。")
+                st.warning("⚠️ 現場實查剩餘量高於期初+進貨，將自動校正庫存。")
 
-            expiry_input = st.text_input("📅 有效期限與批號註記", value=str(current_item['有限期限/數量']))
+            expiry_input = st.text_area("📅 有效期限與批號註記 (多批號請換行，格式：YYYYMMDD/數量)", value=str(current_item['有限期限/數量']), height=80)
+            safety_input = st.number_input("🛡️ 安全庫存警戒值", min_value=0, value=int(current_item.get('安全庫存', 5)))
 
-        submit_btn = st.form_submit_button("💾 儲存並更新本月盤點結果")
+        submit_btn = st.form_submit_button("💾 儲存並寫入資料庫")
 
         if submit_btn:
             for item in st.session_state.items_dataset:
                 if item['品名'] == item_selected:
-                    item['p7'] = real_qty
-                    item['u6'] = max(0, calculated_usage)
-                    item['總使用量'] = item['u1'] + item['u2'] + item['u3'] + item['u4'] + item['u5'] + item['u6']
-                    item['有限期限/數量'] = expiry_input
+                    item[curr_p_col] = real_qty
+                    # 同步更新最新現有庫存 p7
+                    if curr_p_col != 'p7':
+                        item['p7'] = real_qty
+                    item[curr_u_col] = max(0, calculated_usage) + waste_qty
+                    item['總使用量'] = sum(item[f'u{i}'] for i in range(1, 7))
+                    item['有限期限/數量'] = expiry_input.strip()
+                    item['安全庫存'] = safety_input
                     break
             
-            st.success(f"🎉 已儲存！**{item_selected}**：月底剩餘 **{real_qty} {unit}** (本月消耗：**{max(0, calculated_usage)} {unit}**)")
+            save_data(st.session_state.items_dataset)
+            st.success(f"🎉 已永久儲存！**{item_selected}** 已更新至本地資料庫。")
             st.rerun()
 
     st.markdown("---")
-    st.subheader("📋 現有衛材盤點與效期總覽")
+    st.subheader("📋 現有衛材庫存與雙重預警總覽")
     st.dataframe(
-        df_all[['品名', '單位', 'p7', 'u6', '總使用量', '效期狀態', '有限期限/數量']],
+        df_all[['品名', '單位', 'p7', '安全庫存', '庫存狀態', '效期狀態', '有限期限/數量']],
         column_config={
             "品名": "衛材品名",
             "單位": "單位",
-            "p7": "月底實查剩餘量",
-            "u6": "本月自動計算消耗量",
-            "總使用量": "學期累積總消耗",
-            "效期狀態": "效期提醒",
+            "p7": "目前最新庫存",
+            "安全庫存": "安全水位",
+            "庫存狀態": "庫存預警",
+            "效期狀態": "效期預警 (全批號掃描)",
             "有限期限/數量": "有效期限與批號"
         },
         use_container_width=True,
@@ -241,87 +169,78 @@ if menu == "📝 每月盤點與進出登記":
     )
 
 # ==========================================
-# 5. 功能 2：⏰ 衛材效期預警與 SMTP 自動真實寄信
+# 4. 功能 2：⏰ 效期與低庫存雙重預警與寄信
 # ==========================================
-elif menu == "⏰ 衛材效期預警與 Email 提醒":
-    st.title("⏰ 快過期衛材自動預警與真實郵件發送")
-    st.caption("系統自動掃描全校衛材，點擊下方「真實寄出 Email」按鈕，系統會在背景直接發送通知信件！")
+elif menu == "⏰ 效期與低庫存預警 (Email)":
+    st.title("⏰ 衛材效期與低庫存雙重自動預警")
+    st.caption("系統全面掃描所有批號效期與安全庫存水位，並支援透過保密環境變數發送通知。")
 
     expired_df = df_all[df_all['效期狀態'].str.contains('已過期')]
     warning_df = df_all[df_all['效期狀態'].str.contains('即將到期')]
+    low_stock_df = df_all[~df_all['庫存狀態'].str.contains('充足')]
 
-    c1, c2, c3 = st.columns(3)
+    c1, c2, c3, c4 = st.columns(4)
     c1.metric("📦 衛材總品項", f"{len(df_all)} 項")
-    c2.metric("🔴 已過期 (需急報銷)", f"{len(expired_df)} 項")
-    c3.metric("🟠 近半年到期 (預警)", f"{len(warning_df)} 項")
+    c2.metric("🔴 已過期 (急報銷)", f"{len(expired_df)} 項")
+    c3.metric("🟠 近半年到期", f"{len(warning_df)} 項")
+    c4.metric("⚠️ 低庫存/歸零", f"{len(low_stock_df)} 項")
 
     st.markdown("---")
     
-    st.subheader("🚨 需關注/處理之衛材清單")
-    alert_df = pd.concat([expired_df, warning_df])
+    # 合併所有異常項目（去重複）
+    alert_df = df_all[(df_all['效期狀態'] != "🟢 效期正常") | (df_all['庫存狀態'] != "🟢 庫存充足")].copy()
     
     if len(alert_df) > 0:
+        st.subheader("🚨 需關注/處理之衛材清單")
         st.dataframe(
-            alert_df[['品名', '單位', 'p7', '效期狀態', '有限期限/數量']],
+            alert_df[['品名', '單位', 'p7', '庫存狀態', '效期狀態', '有限期限/數量']],
             use_container_width=True,
             hide_index=True
         )
 
-        st.markdown("### ✉️ 設定發送參數並真實寄出")
+        st.markdown("### ✉️ 發送預警通知信")
         
+        # 優先從 st.secrets 讀取保密設定，避免帳密暴露於畫面
+        default_sender = st.secrets.get("SENDER_EMAIL", "") if hasattr(st, "secrets") else ""
+        default_pwd = st.secrets.get("GMAIL_APP_PASSWORD", "") if hasattr(st, "secrets") else ""
+        default_recipient = st.secrets.get("RECIPIENT_EMAIL", "health@mail.ntpu.edu.tw") if hasattr(st, "secrets") else "health@mail.ntpu.edu.tw"
+
         col_m1, col_m2 = st.columns(2)
         with col_m1:
-            sender_email = st.text_input("系統發件者 Gmail：", value="zbzbsf@gm.ntpu.edu.tw")
-            sender_password = st.text_input("Google 16 位數應用程式密碼：", type="password", help="請至 Google 帳戶安全性建立應用程式密碼")
+            sender_email = st.text_input("系統發件者 Gmail：", value=default_sender, placeholder="請輸入發信 Gmail 或於 Secrets 設定")
+            sender_password = st.text_input("Google 16 位數應用程式密碼：", value=default_pwd, type="password", help="建議設定於 Streamlit Secrets 中以確保安全")
         with col_m2:
-            recipient_email = st.text_input("接收通知之 Email：", value="health@mail.ntpu.edu.tw")
-            email_subject = f"【衛保組效期提醒】衛材快過期/已過期清單通知 ({datetime.date.today().strftime('%Y-%m-%d')})"
+            recipient_email = st.text_input("接收通知之 Email (多筆可用 ; 或 , 分隔)：", value=default_recipient)
+            email_subject = f"【衛保組預警通知】衛材效期與低庫存異常清單 ({datetime.date.today().strftime('%Y-%m-%d')})"
 
         items_detail = ""
         for _, r in alert_df.iterrows():
-            items_detail += f"• {r['品名']} (剩餘: {r['p7']} {r['單位']}) - 狀態: {r['效期狀態']} [批號效期: {r['有限期限/數量']}]\n"
+            clean_exp = str(r['有限期限/數量']).replace('\n', ' / ')
+            items_detail += f"• {r['品名']} (現存: {r['p7']} {r['單位']})｜{r['庫存狀態']}｜{r['效期狀態']} [批號: {clean_exp}]\n"
             
         email_body = f"""衛保組同仁/主管 您好：
 
-以下為今日系統自動掃描之【快過期/已過期衛材清單】，請協助留意並進行處置或報銷流程：
+以下為今日系統自動掃描之【衛材效期與低庫存預警清單】，請協助留意並進行報銷或請購流程：
 
 {items_detail}
 發起時間：{datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
 國立臺北大學衛生保健組 衛材管理系統
 """
 
-        st.text_area("預覽即將發送之信件內文：", value=email_body, height=180)
+        st.text_area("預覽即將發送之信件內文：", value=email_body, height=200)
 
-        # 真實發送 Email 邏輯 (改用 Port 587 + TLS 避開 Connection unexpectedly closed 錯誤)
-        if st.button("🚀 立即點擊：背景自動真實寄出 Email"):
-            if "your_email" in sender_email or not sender_password:
-                st.error("❌ 請先填寫正確的發件者 Gmail 以及 16 位數應用程式密碼！")
-            else:
-                try:
-                    with st.spinner("信件寄送中，請稍候..."):
-                        msg = MIMEMultipart()
-                        msg['From'] = sender_email
-                        msg['To'] = recipient_email
-                        msg['Subject'] = email_subject
-                        msg.attach(MIMEText(email_body, 'plain', 'utf-8'))
-
-                        # 使用 587 埠號與 TLS 加密，解決連線意外關閉之問題
-                        server = smtplib.SMTP('smtp.gmail.com', 587)
-                        server.ehlo()
-                        server.starttls()
-                        server.login(sender_email, sender_password.replace(" ", ""))
-                        server.sendmail(sender_email, recipient_email.split(';'), msg.as_string())
-                        server.quit()
-
-                    st.success(f"🎉 郵件已成功寄出！收件人 ({recipient_email}) 馬上就會收到系統通知。")
-                except Exception as e:
-                    st.error(f"❌ 寄送失敗，錯誤原因：{str(e)}")
-
+        if st.button("🚀 立即發送預警通知 Email"):
+            try:
+                with st.spinner("透過 TLS 加密通道寄送中，請稍候..."):
+                    send_smtp_email(sender_email, sender_password, recipient_email, email_subject, email_body)
+                st.success(f"🎉 郵件已成功寄出！收件人 ({recipient_email}) 將立即收到通知。")
+            except Exception as e:
+                st.error(f"❌ 寄送失敗：{str(e)}")
     else:
-        st.success("🎉 目前所有衛材效期皆正常，無快過期或已過期之品項！")
+        st.success("🎉 目前所有衛材效期與庫存皆正常！")
 
 # ==========================================
-# 6. 功能 3：📋 學期衛材統計大表 (A4 自動產出)
+# 5. 功能 3：📋 學期衛材統計大表 (A4 自動產出)
 # ==========================================
 elif menu == "📋 學期衛材統計大表 (A4)":
     st.title("📋 學期衛材使用統計庫存大表")
@@ -409,4 +328,4 @@ elif menu == "📋 學期衛材統計大表 (A4)":
 
     st.markdown("<br>", unsafe_allow_html=True)
     csv_bytes = df_all.to_csv(index=False).encode('utf-8-sig')
-    st.download_button("📥 下載完整 61 項學期統計大表 (CSV/Excel)", data=csv_bytes, file_name=f"{academic_year}學年度_全品項衛材統計大表.csv", mime="text/csv", use_container_width=True)
+    st.download_button("📥 下載完整學期統計大表 (CSV/Excel)", data=csv_bytes, file_name=f"{academic_year}學年度_全品項衛材統計大表.csv", mime="text/csv", use_container_width=True)
