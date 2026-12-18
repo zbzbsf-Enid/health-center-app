@@ -152,17 +152,163 @@ def get_expiry_status(exp_str):
     else:
         return "🟢 效期正常", min_diff_days
 
+def send_smtp_email(sender_email, sender_password, recipient_str, subject, body):
+    """統一 SMTP 發信函式，支援逗號與分號多收件人，使用 Port 587 TLS"""
+    if not sender_email or not sender_password:
+        raise ValueError("發件者信箱或 16 位數應用程式密碼未設定。")
 
-def get_stock_status(current_qty, safety_stock):
-    """判斷低庫存預警"""
-    try:
-        current_qty = int(current_qty)
-        safety_stock = int(safety_stock)
-    except Exception:
-        return "🟢 庫存充足"
+    recipients = [e.strip() for e in re.split(r'[;,]', recipient_str) if e.strip()]
+    if not recipients:
+        raise ValueError("請至少輸入一組有效的收件者 Email。")
 
-    if current_qty == 0:
-        return "🚨 庫存歸零 (急需請購)"
-    elif current_qty <= safety_stock:
-        return f"⚠️ 低於安全庫存 (安全值:{safety_stock})"
-    return "🟢 庫存充足"
+    msg = MIMEMultipart()
+    msg['From'] = sender_email.strip()
+    msg['To'] = ", ".join(recipients)
+    msg['Subject'] = subject
+    msg.attach(MIMEText(body, 'plain', 'utf-8'))
+
+    server = smtplib.SMTP('smtp.gmail.com', 587, timeout=15)
+    server.ehlo()
+    server.starttls()
+    server.login(sender_email.strip(), sender_password.replace(" ", ""))
+    server.sendmail(sender_email.strip(), recipients, msg.as_string())
+    server.quit()
+
+
+def generate_a4_html_report(dataset, report_date_str):
+    """自動生成清晰、高對比彩色的 A4 列印用 HTML 報表（含統計卡片、表格與簽核欄）"""
+    expired_count = 0
+    near_exp_count = 0
+    low_stock_count = 0
+    rows_html = []
+
+    for idx, item in enumerate(dataset, start=1):
+        name = item.get("品名", "")
+        unit = item.get("單位", "")
+        qty = item.get("p7", item.get("p1", 0))
+        safety = item.get("安全庫存", 0)
+        exp_str = str(item.get("有限期限/數量", "-")).strip() or "-"
+        last_date = str(item.get("最後盤點日期", "-")).strip() or "-"
+
+        exp_status, _ = get_expiry_status(exp_str)
+        stock_status = get_stock_status(qty, safety)
+
+        if "已過期" in exp_status:
+            expired_count += 1
+            exp_badge = f'<span class="badge badge-red">{exp_status}</span>'
+            row_class = "row-alert"
+        elif "即將到期" in exp_status:
+            near_exp_count += 1
+            exp_badge = f'<span class="badge badge-orange">{exp_status}</span>'
+            row_class = "row-warn"
+        else:
+            exp_badge = '<span class="badge badge-green">正常</span>'
+            row_class = ""
+
+        if "歸零" in stock_status:
+            low_stock_count += 1
+            stock_badge = '<span class="badge badge-red">庫存歸零</span>'
+            if not row_class:
+                row_class = "row-alert"
+        elif "低於安全庫存" in stock_status:
+            low_stock_count += 1
+            stock_badge = '<span class="badge badge-yellow">低於安全值</span>'
+            if not row_class:
+                row_class = "row-warn"
+        else:
+            stock_badge = '<span class="badge badge-green">充足</span>'
+
+        exp_display = exp_str.replace("\n", "<br>")
+
+        rows_html.append(f"""
+        <tr class="{row_class}">
+            <td class="text-center">{idx}</td>
+            <td class="text-left bold">{name}</td>
+            <td class="text-center">{qty} {unit}</td>
+            <td class="text-center">{safety}</td>
+            <td class="text-center">{stock_badge}</td>
+            <td class="text-center">{exp_badge}</td>
+            <td class="text-left small">{exp_display}</td>
+            <td class="text-center small">{last_date}</td>
+        </tr>
+        """)
+
+    table_body = "\n".join(rows_html)
+
+    html = f"""<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<title>北大衛保組衛材盤點與效期報表 ({report_date_str})</title>
+<style>
+  @page {{
+    size: A4 portrait;
+    margin: 12mm 10mm 14mm 10mm;
+  }}
+  * {{
+    box-sizing: border-box;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }}
+  body {{
+    font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+    color: #1f2937;
+    margin: 0;
+    padding: 0;
+    background: #ffffff;
+    font-size: 11px;
+  }}
+  .header {{
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    border-bottom: 3px solid #1e3a8a;
+    padding-bottom: 8px;
+    margin-bottom: 12px;
+  }}
+  .header h1 {{
+    margin: 0;
+    font-size: 20px;
+    color: #1e3a8a;
+    letter-spacing: 1px;
+  }}
+  .header .meta {{
+    text-align: right;
+    font-size: 11px;
+    color: #4b5563;
+    line-height: 1.5;
+  }}
+  .summary-grid {{
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    margin-bottom: 14px;
+  }}
+  .card {{
+    padding: 10px;
+    border-radius: 6px;
+    text-align: center;
+    border: 1px solid #e5e7eb;
+  }}
+  .card-blue {{ background: #eff6ff; border-color: #bfdbfe; color: #1e40af; }}
+  .card-red {{ background: #fef2f2; border-color: #fecaca; color: #991b1b; }}
+  .card-orange {{ background: #fff7ed; border-color: #fed7aa; color: #9a3412; }}
+  .card-yellow {{ background: #fefce8; border-color: #fef08a; color: #854d0e; }}
+  .card .num {{
+    font-size: 20px;
+    font-weight: bold;
+    margin-top: 2px;
+  }}
+  table {{
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 16px;
+  }}
+  thead {{
+    display: table-header-group;
+  }}
+  tr {{
+    page-break-inside: avoid;
+  }}
+  th {{
+    background: #1
