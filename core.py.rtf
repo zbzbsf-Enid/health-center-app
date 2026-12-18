@@ -1,0 +1,689 @@
+{\rtf1\ansi\ansicpg950\cocoartf2580
+\cocoatextscaling0\cocoaplatform0{\fonttbl\f0\fswiss\fcharset0 Helvetica;\f1\fnil\fcharset136 PingFangTC-Regular;\f2\fnil\fcharset0 AppleColorEmoji;
+}
+{\colortbl;\red255\green255\blue255;}
+{\*\expandedcolortbl;;}
+\paperw11900\paperh16840\margl1440\margr1440\vieww11520\viewh8400\viewkind0
+\pard\tx566\tx1133\tx1700\tx2267\tx2834\tx3401\tx3968\tx4535\tx5102\tx5669\tx6236\tx6803\pardirnatural\partightenfactor0
+
+\f0\fs24 \cf0 import os\
+import re\
+import json\
+import smtplib\
+import datetime\
+import pandas as pd\
+from email.mime.text import MIMEText\
+from email.mime.multipart import MIMEMultipart\
+\
+import gspread\
+from google.oauth2.service_account import Credentials\
+\
+DATA_FILE = "inventory_data.json"\
+SHEET_ID = "12gjsQ8Zh3Ozf4_k9tFn_r2XMj4EEOFXwo2NppOhrZ90"\
+SHEET_NAME = "items"\
+\
+SCOPES = [\
+    "https://www.googleapis.com/auth/spreadsheets",\
+    "https://www.googleapis.com/auth/drive",\
+]\
+\
+COLUMNS = [\
+    "
+\f1 \'ab\'7e\'a6\'57
+\f0 ", "
+\f1 \'b3\'e6\'a6\'ec
+\f0 ", "
+\f1 \'a6\'77\'a5\'fe\'ae\'77\'a6\'73
+\f0 ",\
+    "p1", "p2", "u1", "p3", "u2", "p4", "u3", "p5", "u4", "p6", "u5", "p7", "u6",\
+    "
+\f1 \'c1\'60\'a8\'cf\'a5\'ce\'b6\'71
+\f0 ", "
+\f1 \'a6\'b3\'ad\'ad\'b4\'c1\'ad\'ad
+\f0 /
+\f1 \'bc\'c6\'b6\'71
+\f0 ", "
+\f1 \'b3\'cc\'ab\'e1\'bd\'4c\'c2\'49\'a4\'e9\'b4\'c1
+\f0 "\
+]\
+\
+\
+def get_taiwan_today():\
+    """
+\f1 \'a8\'fa\'b1\'6f\'a5\'78\'c6\'57\'ae\'c9\'b0\'cf
+\f0  (UTC+8) 
+\f1 \'aa\'ba\'a4\'b5\'a4\'d1\'a4\'e9\'b4\'c1
+\f0 """\
+    tw_tz = datetime.timezone(datetime.timedelta(hours=8))\
+    return datetime.datetime.now(tw_tz).date()\
+\
+\
+def _get_gsheet_client():\
+    """
+\f1 \'b1\'71\'c0\'f4\'b9\'d2\'c5\'dc\'bc\'c6
+\f0  (GitHub Actions) 
+\f1 \'a9\'ce
+\f0  Streamlit Secrets 
+\f1 \'c5\'aa\'a8\'fa
+\f0  GCP 
+\f1 \'aa\'f7\'c6\'5f\'a8\'c3\'ab\'d8\'a5\'df\'b3\'73\'bd\'75
+\f0 """\
+    creds_dict = None\
+\
+    env_json = os.environ.get("GCP_SERVICE_ACCOUNT_JSON")\
+    if env_json:\
+        try:\
+            creds_dict = json.loads(env_json)\
+        except Exception:\
+            pass\
+\
+    if creds_dict is None:\
+        try:\
+            import streamlit as st\
+            if "gcp_service_account" in st.secrets:\
+                creds_dict = dict(st.secrets["gcp_service_account"])\
+        except Exception:\
+            pass\
+\
+    if not creds_dict:\
+        return None\
+\
+    creds = Credentials.from_service_account_info(creds_dict, scopes=SCOPES)\
+    return gspread.authorize(creds)\
+\
+\
+def load_data():\
+    """
+\f1 \'c0\'75\'a5\'fd\'b1\'71
+\f0  Google 
+\f1 \'b8\'d5\'ba\'e2\'aa\'ed\'c5\'aa\'a8\'fa\'b3\'cc\'b7\'73\'b8\'ea\'ae\'c6\'a1\'41\'a5\'a2\'b1\'d1\'ab\'68\'b0\'68\'a6\'5e\'a5\'bb\'a6\'61
+\f0  JSON 
+\f1 \'b3\'c6\'a5\'f7
+\f0 """\
+    try:\
+        gc = _get_gsheet_client()\
+        if gc:\
+            sh = gc.open_by_key(SHEET_ID)\
+            ws = sh.worksheet(SHEET_NAME)\
+            records = ws.get_all_records()\
+            if records:\
+                save_local_backup(records)\
+                return records\
+    except Exception as e:\
+        print(f"
+\f2 \uc0\u9888 \u65039 
+\f0  
+\f1 \'c5\'aa\'a8\'fa
+\f0  Google 
+\f1 \'b8\'d5\'ba\'e2\'aa\'ed\'a5\'a2\'b1\'d1\'a1\'41\'a7\'ef\'a5\'ce\'a5\'bb\'a6\'61\'b3\'c6\'a5\'f7\'a1\'47
+\f0 \{e\}")\
+\
+    if os.path.exists(DATA_FILE):\
+        try:\
+            with open(DATA_FILE, "r", encoding="utf-8") as f:\
+                return json.load(f)\
+        except Exception:\
+            pass\
+\
+    return []\
+\
+\
+def save_local_backup(dataset):\
+    """
+\f1 \'bc\'67\'a4\'4a\'a5\'bb\'a6\'61
+\f0  JSON 
+\f1 \'b3\'c6\'a5\'f7
+\f0 """\
+    try:\
+        with open(DATA_FILE, "w", encoding="utf-8") as f:\
+            json.dump(dataset, f, ensure_ascii=False, indent=2)\
+    except Exception:\
+        pass\
+\
+\
+def save_data(dataset):\
+    """
+\f1 \'c2\'f9\'a6\'56\'c0\'78\'a6\'73\'a1\'47\'a6\'50\'ae\'c9\'a7\'f3\'b7\'73\'a5\'bb\'a6\'61\'b3\'c6\'a5\'f7\'bb\'50\'bc\'67\'a6\'5e
+\f0  Google 
+\f1 \'b8\'d5\'ba\'e2\'aa\'ed
+\f0 """\
+    save_local_backup(dataset)\
+\
+    try:\
+        gc = _get_gsheet_client()\
+        if not gc:\
+            return False, "
+\f1 \'a5\'bc\'b0\'bb\'b4\'fa\'a8\'ec
+\f0  GCP_SERVICE_ACCOUNT 
+\f1 \'aa\'f7\'c6\'5f\'a1\'41\'b6\'c8\'c0\'78\'a6\'73\'a9\'f3\'a5\'bb\'a6\'61\'b3\'c6\'a5\'f7\'a1\'43
+\f0 "\
+\
+        sh = gc.open_by_key(SHEET_ID)\
+        ws = sh.worksheet(SHEET_NAME)\
+\
+        df = pd.DataFrame(dataset)\
+        for col in COLUMNS:\
+            if col not in df.columns:\
+                df[col] = "-" if col in ("
+\f1 \'a6\'b3\'ad\'ad\'b4\'c1\'ad\'ad
+\f0 /
+\f1 \'bc\'c6\'b6\'71
+\f0 ", "
+\f1 \'b3\'cc\'ab\'e1\'bd\'4c\'c2\'49\'a4\'e9\'b4\'c1
+\f0 ") else 0\
+        df = df[COLUMNS].fillna("")\
+\
+        values = [df.columns.tolist()] + df.values.tolist()\
+        ws.clear()\
+        ws.update(range_name="A1", values=values)\
+        return True, "
+\f1 \'a4\'77\'a6\'a8\'a5\'5c\'c2\'f9\'a6\'56\'a6\'50\'a8\'42\'a6\'dc
+\f0  Google 
+\f1 \'b8\'d5\'ba\'e2\'aa\'ed\'a1\'49
+\f0 "\
+    except Exception as e:\
+        return False, f"
+\f1 \'bc\'67\'a6\'5e
+\f0  Google 
+\f1 \'b8\'d5\'ba\'e2\'aa\'ed\'a5\'a2\'b1\'d1\'a1\'5d\'a4\'77\'a6\'73\'a9\'f3\'a5\'bb\'a6\'61\'a1\'5e\'a1\'47
+\f0 \{e\}"\
+\
+\
+def get_expiry_status(exp_str):\
+    """
+\f1 \'b1\'bd\'b4\'79\'a9\'d2\'a6\'b3\'a7\'e5\'b8\'b9\'a6\'e6\'bc\'c6\'a1\'41\'a7\'e4\'a5\'58\'b6\'5a\'c2\'f7\'a4\'b5\'a4\'d1\'b3\'cc\'aa\'f1\'a1\'5d\'b3\'cc\'ab\'e6\'ad\'a2\'a1\'5e\'aa\'ba\'ae\'c4\'b4\'c1
+\f0 """\
+    if not exp_str or str(exp_str).strip() == "-":\
+        return "
+\f2 \uc0\u55357 \u57314 
+\f0  
+\f1 \'ae\'c4\'b4\'c1\'a5\'bf\'b1\'60
+\f0 ", 99999\
+\
+    lines = str(exp_str).strip().split('\\n')\
+    min_diff_days = 99999\
+    today = pd.to_datetime(get_taiwan_today())\
+\
+    for line in lines:\
+        date_part = line.split('/')[0].strip()\
+        if len(date_part) == 8:\
+            formatted = f"\{date_part[:4]\}-\{date_part[4:6]\}-\{date_part[6:]\}"\
+        elif len(date_part) == 6:\
+            formatted = f"\{date_part[:4]\}-\{date_part[4:6]\}-28"\
+        else:\
+            continue\
+\
+        try:\
+            exp_dt = pd.to_datetime(formatted)\
+            diff_days = (exp_dt - today).days\
+            if diff_days < min_diff_days:\
+                min_diff_days = diff_days\
+        except Exception:\
+            continue\
+\
+    if min_diff_days == 99999:\
+        return "
+\f2 \uc0\u55357 \u57314 
+\f0  
+\f1 \'ae\'c4\'b4\'c1\'a5\'bf\'b1\'60
+\f0 ", 99999\
+    elif min_diff_days < 0:\
+        return f"
+\f2 \uc0\u55357 \u56628 
+\f0  
+\f1 \'a4\'77\'b9\'4c\'b4\'c1
+\f0  (\{abs(min_diff_days)\}
+\f1 \'a4\'d1\'ab\'65
+\f0 )", min_diff_days\
+    elif min_diff_days <= 180:\
+        return f"
+\f2 \uc0\u55357 \u57312 
+\f0  
+\f1 \'a7\'59\'b1\'4e\'a8\'ec\'b4\'c1
+\f0  (\{min_diff_days\}
+\f1 \'a4\'d1\'ab\'e1
+\f0 )", min_diff_days\
+    else:\
+        return "
+\f2 \uc0\u55357 \u57314 
+\f0  
+\f1 \'ae\'c4\'b4\'c1\'a5\'bf\'b1\'60
+\f0 ", min_diff_days\
+\
+\
+def get_stock_status(current_qty, safety_stock):\
+    """
+\f1 \'a7\'50\'c2\'5f\'a7\'43\'ae\'77\'a6\'73\'b9\'77\'c4\'b5
+\f0 """\
+    try:\
+        current_qty = int(current_qty)\
+        safety_stock = int(safety_stock)\
+    except Exception:\
+        return "
+\f2 \uc0\u55357 \u57314 
+\f0  
+\f1 \'ae\'77\'a6\'73\'a5\'52\'a8\'ac
+\f0 "\
+\
+    if current_qty == 0:\
+        return "
+\f2 \uc0\u55357 \u57000 
+\f0  
+\f1 \'ae\'77\'a6\'73\'c2\'6b\'b9\'73
+\f0  (
+\f1 \'ab\'e6\'bb\'dd\'bd\'d0\'c1\'ca
+\f0 )"\
+    elif current_qty <= safety_stock:\
+        return f"
+\f2 \uc0\u9888 \u65039 
+\f0  
+\f1 \'a7\'43\'a9\'f3\'a6\'77\'a5\'fe\'ae\'77\'a6\'73
+\f0  (
+\f1 \'a6\'77\'a5\'fe\'ad\'c8
+\f0 :\{safety_stock\})"\
+    return "
+\f2 \uc0\u55357 \u57314 
+\f0  
+\f1 \'ae\'77\'a6\'73\'a5\'52\'a8\'ac
+\f0 "\
+\
+\
+def send_smtp_email(sender_email, sender_password, recipient_str, subject, body):\
+    """
+\f1 \'b2\'ce\'a4\'40
+\f0  SMTP 
+\f1 \'b5\'6f\'ab\'48\'a8\'e7\'a6\'a1\'a1\'41\'a4\'e4\'b4\'a9\'b3\'72\'b8\'b9\'bb\'50\'a4\'c0\'b8\'b9\'a6\'68\'a6\'ac\'a5\'f3\'a4\'48\'a1\'41\'a8\'cf\'a5\'ce
+\f0  Port 587 TLS"""\
+    if not sender_email or not sender_password:\
+        raise ValueError("
+\f1 \'b5\'6f\'a5\'f3\'aa\'cc\'ab\'48\'bd\'63\'a9\'ce
+\f0  16 
+\f1 \'a6\'ec\'bc\'c6\'c0\'b3\'a5\'ce\'b5\'7b\'a6\'a1\'b1\'4b\'bd\'58\'a5\'bc\'b3\'5d\'a9\'77\'a1\'43
+\f0 ")\
+\
+    recipients = [e.strip() for e in re.split(r'[;,]', recipient_str) if e.strip()]\
+    if not recipients:\
+        raise ValueError("
+\f1 \'bd\'d0\'a6\'dc\'a4\'d6\'bf\'e9\'a4\'4a\'a4\'40\'b2\'d5\'a6\'b3\'ae\'c4\'aa\'ba\'a6\'ac\'a5\'f3\'aa\'cc
+\f0  Email
+\f1 \'a1\'43
+\f0 ")\
+\
+    msg = MIMEMultipart()\
+    msg['From'] = sender_email.strip()\
+    msg['To'] = ", ".join(recipients)\
+    msg['Subject'] = subject\
+    msg.attach(MIMEText(body, 'plain', 'utf-8'))\
+\
+    server = smtplib.SMTP('smtp.gmail.com', 587, timeout=15)\
+    server.ehlo()\
+    server.starttls()\
+    server.login(sender_email.strip(), sender_password.replace(" ", ""))\
+    server.sendmail(sender_email.strip(), recipients, msg.as_string())\
+    server.quit()\
+\
+\
+def generate_a4_html_report(dataset, report_date_str):\
+    """
+\f1 \'a6\'db\'b0\'ca\'a5\'cd\'a6\'a8\'b2\'4d\'b4\'b7\'a1\'42\'b0\'aa\'b9\'ef\'a4\'f1\'b1\'6d\'a6\'e2\'aa\'ba
+\f0  A4 
+\f1 \'a6\'43\'a6\'4c\'a5\'ce
+\f0  HTML 
+\f1 \'b3\'f8\'aa\'ed\'a1\'5d\'a7\'74\'b2\'ce\'ad\'70\'a5\'64\'a4\'f9\'a1\'42\'aa\'ed\'ae\'e6\'bb\'50\'c3\'b1\'ae\'d6\'c4\'e6\'a1\'5e
+\f0 """\
+    expired_count = 0\
+    near_exp_count = 0\
+    low_stock_count = 0\
+    rows_html = []\
+\
+    for idx, item in enumerate(dataset, start=1):\
+        name = item.get("
+\f1 \'ab\'7e\'a6\'57
+\f0 ", "")\
+        unit = item.get("
+\f1 \'b3\'e6\'a6\'ec
+\f0 ", "")\
+        qty = item.get("p7", item.get("p1", 0))\
+        safety = item.get("
+\f1 \'a6\'77\'a5\'fe\'ae\'77\'a6\'73
+\f0 ", 0)\
+        exp_str = str(item.get("
+\f1 \'a6\'b3\'ad\'ad\'b4\'c1\'ad\'ad
+\f0 /
+\f1 \'bc\'c6\'b6\'71
+\f0 ", "-")).strip() or "-"\
+        last_date = str(item.get("
+\f1 \'b3\'cc\'ab\'e1\'bd\'4c\'c2\'49\'a4\'e9\'b4\'c1
+\f0 ", "-")).strip() or "-"\
+\
+        exp_status, _ = get_expiry_status(exp_str)\
+        stock_status = get_stock_status(qty, safety)\
+\
+        if "
+\f1 \'a4\'77\'b9\'4c\'b4\'c1
+\f0 " in exp_status:\
+            expired_count += 1\
+            exp_badge = f'<span class="badge badge-red">\{exp_status\}</span>'\
+            row_class = "row-alert"\
+        elif "
+\f1 \'a7\'59\'b1\'4e\'a8\'ec\'b4\'c1
+\f0 " in exp_status:\
+            near_exp_count += 1\
+            exp_badge = f'<span class="badge badge-orange">\{exp_status\}</span>'\
+            row_class = "row-warn"\
+        else:\
+            exp_badge = '<span class="badge badge-green">
+\f1 \'a5\'bf\'b1\'60
+\f0 </span>'\
+            row_class = ""\
+\
+        if "
+\f1 \'c2\'6b\'b9\'73
+\f0 " in stock_status:\
+            low_stock_count += 1\
+            stock_badge = '<span class="badge badge-red">
+\f1 \'ae\'77\'a6\'73\'c2\'6b\'b9\'73
+\f0 </span>'\
+            if not row_class:\
+                row_class = "row-alert"\
+        elif "
+\f1 \'a7\'43\'a9\'f3\'a6\'77\'a5\'fe\'ae\'77\'a6\'73
+\f0 " in stock_status:\
+            low_stock_count += 1\
+            stock_badge = '<span class="badge badge-yellow">
+\f1 \'a7\'43\'a9\'f3\'a6\'77\'a5\'fe\'ad\'c8
+\f0 </span>'\
+            if not row_class:\
+                row_class = "row-warn"\
+        else:\
+            stock_badge = '<span class="badge badge-green">
+\f1 \'a5\'52\'a8\'ac
+\f0 </span>'\
+\
+        exp_display = exp_str.replace("\\n", "<br>")\
+\
+        rows_html.append(f"""\
+        <tr class="\{row_class\}">\
+            <td class="text-center">\{idx\}</td>\
+            <td class="text-left bold">\{name\}</td>\
+            <td class="text-center">\{qty\} \{unit\}</td>\
+            <td class="text-center">\{safety\}</td>\
+            <td class="text-center">\{stock_badge\}</td>\
+            <td class="text-center">\{exp_badge\}</td>\
+            <td class="text-left small">\{exp_display\}</td>\
+            <td class="text-center small">\{last_date\}</td>\
+        </tr>\
+        """)\
+\
+    table_body = "\\n".join(rows_html)\
+\
+    html = f"""<!DOCTYPE html>\
+<html lang="zh-Hant">\
+<head>\
+<meta charset="UTF-8">\
+<title>
+\f1 \'a5\'5f\'a4\'6a\'bd\'c3\'ab\'4f\'b2\'d5\'bd\'c3\'a7\'f7\'bd\'4c\'c2\'49\'bb\'50\'ae\'c4\'b4\'c1\'b3\'f8\'aa\'ed
+\f0  (\{report_date_str\})</title>\
+<style>\
+  @page \{\{\
+    size: A4 portrait;\
+    margin: 12mm 10mm 14mm 10mm;\
+  \}\}\
+  * \{\{\
+    box-sizing: border-box;\
+    -webkit-print-color-adjust: exact !important;\
+    print-color-adjust: exact !important;\
+  \}\}\
+  body \{\{\
+    font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;\
+    color: #1f2937;\
+    margin: 0;\
+    padding: 0;\
+    background: #ffffff;\
+    font-size: 11px;\
+  \}\}\
+  .header \{\{\
+    display: flex;\
+    justify-content: space-between;\
+    align-items: flex-end;\
+    border-bottom: 3px solid #1e3a8a;\
+    padding-bottom: 8px;\
+    margin-bottom: 12px;\
+  \}\}\
+  .header h1 \{\{\
+    margin: 0;\
+    font-size: 20px;\
+    color: #1e3a8a;\
+    letter-spacing: 1px;\
+  \}\}\
+  .header .meta \{\{\
+    text-align: right;\
+    font-size: 11px;\
+    color: #4b5563;\
+    line-height: 1.5;\
+  \}\}\
+  .summary-grid \{\{\
+    display: grid;\
+    grid-template-columns: repeat(4, 1fr);\
+    gap: 10px;\
+    margin-bottom: 14px;\
+  \}\}\
+  .card \{\{\
+    padding: 10px;\
+    border-radius: 6px;\
+    text-align: center;\
+    border: 1px solid #e5e7eb;\
+  \}\}\
+  .card-blue \{\{ background: #eff6ff; border-color: #bfdbfe; color: #1e40af; \}\}\
+  .card-red \{\{ background: #fef2f2; border-color: #fecaca; color: #991b1b; \}\}\
+  .card-orange \{\{ background: #fff7ed; border-color: #fed7aa; color: #9a3412; \}\}\
+  .card-yellow \{\{ background: #fefce8; border-color: #fef08a; color: #854d0e; \}\}\
+  .card .num \{\{\
+    font-size: 20px;\
+    font-weight: bold;\
+    margin-top: 2px;\
+  \}\}\
+  table \{\{\
+    width: 100%;\
+    border-collapse: collapse;\
+    margin-bottom: 16px;\
+  \}\}\
+  thead \{\{\
+    display: table-header-group;\
+  \}\}\
+  tr \{\{\
+    page-break-inside: avoid;\
+  \}\}\
+  th \{\{\
+    background: #1e3a8a;\
+    color: #ffffff;\
+    padding: 7px 5px;\
+    font-weight: 600;\
+    border: 1px solid #1e3a8a;\
+    font-size: 11px;\
+  \}\}\
+  td \{\{\
+    padding: 5px 5px;\
+    border: 1px solid #d1d5db;\
+    vertical-align: middle;\
+  \}\}\
+  tbody tr:nth-child(even) \{\{\
+    background-color: #f9fafb;\
+  \}\}\
+  .row-alert \{\{\
+    background-color: #fef2f2 !important;\
+  \}\}\
+  .row-warn \{\{\
+    background-color: #fffbeb !important;\
+  \}\}\
+  .text-center \{\{ text-align: center; \}\}\
+  .text-left \{\{ text-align: left; \}\}\
+  .bold \{\{ font-weight: 600; \}\}\
+  .small \{\{ font-size: 10px; line-height: 1.3; \}\}\
+  .badge \{\{\
+    display: inline-block;\
+    padding: 2px 6px;\
+    border-radius: 10px;\
+    font-size: 9.5px;\
+    font-weight: bold;\
+    white-space: nowrap;\
+  \}\}\
+  .badge-red \{\{ background: #dc2626; color: #ffffff; \}\}\
+  .badge-orange \{\{ background: #ea580c; color: #ffffff; \}\}\
+  .badge-yellow \{\{ background: #ca8a04; color: #ffffff; \}\}\
+  .badge-green \{\{ background: #16a34a; color: #ffffff; \}\}\
+  .footer-sign \{\{\
+    display: flex;\
+    justify-content: space-between;\
+    margin-top: 24px;\
+    padding-top: 10px;\
+    font-size: 12px;\
+    page-break-inside: avoid;\
+  \}\}\
+  .sign-box \{\{\
+    width: 30%;\
+    border-bottom: 1px solid #374151;\
+    padding-bottom: 4px;\
+  \}\}\
+  .print-btn \{\{\
+    display: block;\
+    width: 240px;\
+    margin: 12px auto;\
+    padding: 10px 16px;\
+    background: #1e3a8a;\
+    color: #fff;\
+    border: none;\
+    border-radius: 6px;\
+    font-size: 14px;\
+    cursor: pointer;\
+    font-weight: bold;\
+  \}\}\
+  @media print \{\{\
+    .no-print \{\{ display: none !important; \}\}\
+  \}\}\
+</style>\
+</head>\
+<body>\
+  <button class="print-btn no-print" onclick="window.print()">
+\f2 \uc0\u55357 \u56744 \u65039 
+\f0  
+\f1 \'a6\'43\'a6\'4c
+\f0  A4 
+\f1 \'b1\'6d\'a6\'e2\'b3\'f8\'aa\'ed
+\f0  / 
+\f1 \'a5\'74\'a6\'73
+\f0  PDF</button>\
+\
+  <div class="header">\
+    <div>\
+      <h1>
+\f1 \'b0\'ea\'a5\'df\'bb\'4f\'a5\'5f\'a4\'6a\'be\'c7
+\f0  
+\f1 \'bd\'c3\'a5\'cd\'ab\'4f\'b0\'b7\'b2\'d5
+\f0  \'97 
+\f1 \'bd\'c3\'a7\'f7\'bd\'4c\'c2\'49\'bb\'50\'ae\'c4\'b4\'c1\'b3\'f8\'aa\'ed
+\f0 </h1>\
+    </div>\
+    <div class="meta">\
+      <div><strong>
+\f1 \'b3\'f8\'aa\'ed\'b2\'a3\'a5\'58\'a4\'e9\'b4\'c1\'a1\'47
+\f0 </strong>\{report_date_str\}</div>\
+      <div><strong>
+\f1 \'b8\'ea\'ae\'c6\'a8\'d3\'b7\'bd\'a1\'47
+\f0 </strong>Google 
+\f1 \'b8\'d5\'ba\'e2\'aa\'ed\'c2\'f9\'a6\'56\'a7\'59\'ae\'c9\'a8\'74\'b2\'ce
+\f0 </div>\
+    </div>\
+  </div>\
+\
+  <div class="summary-grid">\
+    <div class="card card-blue">\
+      <div>
+\f1 \'c1\'60\'bd\'c3\'a7\'f7\'ab\'7e\'b6\'b5
+\f0 </div>\
+      <div class="num">\{len(dataset)\} 
+\f1 \'b6\'b5
+\f0 </div>\
+    </div>\
+    <div class="card card-red">\
+      <div>
+\f2 \uc0\u55357 \u56628 
+\f0  
+\f1 \'a4\'77\'b9\'4c\'b4\'c1
+\f0 </div>\
+      <div class="num">\{expired_count\} 
+\f1 \'b6\'b5
+\f0 </div>\
+    </div>\
+    <div class="card card-orange">\
+      <div>
+\f2 \uc0\u55357 \u57312 
+\f0  180
+\f1 \'a4\'d1\'a4\'ba\'a7\'59\'b4\'c1
+\f0 </div>\
+      <div class="num">\{near_exp_count\} 
+\f1 \'b6\'b5
+\f0 </div>\
+    </div>\
+    <div class="card card-yellow">\
+      <div>
+\f2 \uc0\u9888 \u65039 
+\f0  
+\f1 \'a7\'43\'ae\'77\'a6\'73
+\f0  / 
+\f1 \'c2\'6b\'b9\'73
+\f0 </div>\
+      <div class="num">\{low_stock_count\} 
+\f1 \'b6\'b5
+\f0 </div>\
+    </div>\
+  </div>\
+\
+  <table>\
+    <thead>\
+      <tr>\
+        <th style="width: 5%;">#</th>\
+        <th style="width: 24%;">
+\f1 \'bd\'c3\'a7\'f7\'ab\'7e\'a6\'57
+\f0 </th>\
+        <th style="width: 11%;">
+\f1 \'b2\'7b\'a6\'b3\'ae\'77\'a6\'73
+\f0 </th>\
+        <th style="width: 7%;">
+\f1 \'a6\'77\'a5\'fe\'ad\'c8
+\f0 </th>\
+        <th style="width: 11%;">
+\f1 \'ae\'77\'a6\'73\'aa\'ac\'ba\'41
+\f0 </th>\
+        <th style="width: 14%;">
+\f1 \'ae\'c4\'b4\'c1\'aa\'ac\'ba\'41
+\f0 </th>\
+        <th style="width: 18%;">
+\f1 \'a6\'b3\'ae\'c4\'b4\'c1\'ad\'ad
+\f0  / 
+\f1 \'bc\'c6\'b6\'71
+\f0 </th>\
+        <th style="width: 10%;">
+\f1 \'bd\'4c\'c2\'49\'a4\'e9\'b4\'c1
+\f0 </th>\
+      </tr>\
+    </thead>\
+    <tbody>\
+      \{table_body\}\
+    </tbody>\
+  </table>\
+\
+  <div class="footer-sign">\
+    <div class="sign-box">
+\f1 \'bd\'4c\'c2\'49\'a4\'48\'ad\'fb\'a1\'47
+\f0 </div>\
+    <div class="sign-box">
+\f1 \'b3\'e6\'a6\'ec\'bc\'66\'ae\'d6\'a1\'47
+\f0 </div>\
+    <div class="sign-box">
+\f1 \'a5\'44\'a5\'f4\'ae\'d6\'b3\'b9\'a1\'47
+\f0 </div>\
+  </div>\
+</body>\
+</html>"""\
+    return html}
