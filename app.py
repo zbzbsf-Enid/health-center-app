@@ -56,7 +56,7 @@ if menu == "📊 庫存與效期總覽":
             if "歸零" in stock_status or "低於安全庫存" in stock_status:
                 low_stock_count += 1
 
-rows.append({
+            rows.append({
                 "品名": item.get("品名", ""),
                 "現有庫存": qty,
                 "單位": item.get("單位", ""),
@@ -66,3 +66,22 @@ rows.append({
                 "有效期限/數量": str(exp_str).replace("\n", " | "),
                 "最後盤點日期": item.get("最後盤點日期", "-"),
             })
+
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("總衛材品項數", len(rows))
+        c2.metric("🔴 已過期品項", expired_count)
+        c3.metric("🟠 180天內到期", near_exp_count)
+        c4.metric("⚠️ 低庫存/歸零", low_stock_count)
+
+        df_view = pd.DataFrame(rows)
+        filter_opt = st.selectbox(
+            "篩選檢視",
+            ["顯示全部", "只看異常 (過期/即期/低庫存)", "只看已過期", "只看低於安全庫存"],
+        )
+
+        if filter_opt == "只看異常 (過期/即期/低庫存)":
+            df_view = df_view[
+                df_view["效期狀態"].str.contains("已過期|即將到期")
+                | df_view["庫存狀態"].str.contains("歸零|低於安全庫存")
+            ]
+        elif filter_opt == "只看已過期":
