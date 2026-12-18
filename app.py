@@ -49,9 +49,9 @@ if menu == "📊 庫存與效期總覽":
             exp_status, days = get_expiry_status(exp_str)
             stock_status = get_stock_status(qty, safety)
 
-    if "已過期" in exp_status:
-        expired_count += 1
-    elif "即將到期" in exp_status:
-        near_exp_count += 1
-    if "歸零" in stock_status or "低於安全庫存" in stock_status:
-        low_stock_count += 1
+            if "已過期" in exp_status:
+                expired_count += 1
+            elif "即將到期" in exp_status:
+                near_exp_count += 1
+            if "歸零" in stock_status or "低於安全庫存" in stock_status:
+                low_stock_count += 1
