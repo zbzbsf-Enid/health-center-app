@@ -151,3 +151,18 @@ def get_expiry_status(exp_str):
         return f"🟠 即將到期 ({min_diff_days}天後)", min_diff_days
     else:
         return "🟢 效期正常", min_diff_days
+
+
+def get_stock_status(current_qty, safety_stock):
+    """判斷低庫存預警"""
+    try:
+        current_qty = int(current_qty)
+        safety_stock = int(safety_stock)
+    except Exception:
+        return "🟢 庫存充足"
+
+    if current_qty == 0:
+        return "🚨 庫存歸零 (急需請購)"
+    elif current_qty <= safety_stock:
+        return f"⚠️ 低於安全庫存 (安全值:{safety_stock})"
+    return "🟢 庫存充足"
