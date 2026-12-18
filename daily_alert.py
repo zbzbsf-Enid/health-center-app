@@ -1,49 +1,73 @@
 import os
-import datetime
-from core import load_data, get_expiry_status, get_stock_status, send_smtp_email
+from core import load_data, get_expiry_status, get_stock_status, get_taiwan_today, send_smtp_email
+
 
 def main():
-    sender_email = os.environ.get("SENDER_EMAIL")
-    sender_password = os.environ.get("SENDER_PASSWORD")
-    recipient_email = os.environ.get("RECIPIENT_EMAIL", "health@mail.ntpu.edu.tw")
+    today_str = get_taiwan_today().strftime("%Y-%m-%d")
+    sender_email = os.environ.get("SENDER_EMAIL", "").strip()
+    sender_password = os.environ.get("SENDER_PASSWORD", "").strip()
+    recipient_email = os.environ.get("RECIPIENT_EMAIL", "").strip()
 
-    if not sender_email or not sender_password:
-        print("❌ 錯誤：尚未在環境變數或 GitHub Secrets 中設定 SENDER_EMAIL 或 SENDER_PASSWORD，終止執行。")
+    dataset = load_data()
+    if not dataset:
+        print("⚠️ 未讀取到任何衛材資料，略過寄信。")
         return
 
-    items_dataset = load_data()
-    alert_lines = []
+    expired_list = []
+    near_exp_list = []
+    low_stock_list = []
 
-    for item in items_dataset:
-        exp_status, _ = get_expiry_status(item.get("有限期限/數量", "-"))
-        stock_status = get_stock_status(item.get("p7", 0), item.get("安全庫存", 5))
+    for item in dataset:
+        name = item.get("品名", "未命名")
+        qty = item.get("p7", item.get("p1", 0))
+        unit = item.get("單位", "")
+        safety = item.get("安全庫存", 0)
+        exp_str = item.get("有限期限/數量", "-")
 
-        if exp_status != "🟢 效期正常" or stock_status != "🟢 庫存充足":
-            clean_exp = str(item.get("有限期限/數量", "-")).replace("\n", " / ")
-            alert_lines.append(
-                f"• {item['品名']} (現存: {item['p7']} {item['單位']})｜{stock_status}｜{exp_status} [批號: {clean_exp}]"
-            )
+        exp_status, _ = get_expiry_status(exp_str)
+        stock_status = get_stock_status(qty, safety)
 
-    if not alert_lines:
+        if "已過期" in exp_status:
+            expired_list.append(f"  - {name}：{exp_status}（現有 {qty} {unit}）")
+        elif "即將到期" in exp_status:
+            near_exp_list.append(f"  - {name}：{exp_status}（現有 {qty} {unit}）")
+
+        if "歸零" in stock_status or "低於安全庫存" in stock_status:
+            low_stock_list.append(f"  - {name}：{stock_status}（現有 {qty} {unit}）")
+
+    if not expired_list and not near_exp_list and not low_stock_list:
         print("🎉 所有衛材效期與安全庫存皆正常，今日無需寄送通知。")
         return
 
-    subject = f"【衛保組定時預警】衛材效期與低庫存異常清單 ({datetime.date.today()})"
-    body = f"""衛保組同仁/主管 您好：
+    body_lines = [
+        f"您好，以下為 {today_str} 北大衛保組衛材自動掃描預警結果：",
+        "",
+    ]
 
-此信件由排程系統自動掃描寄出。今日檢測之【衛材效期與低庫存異常清單】如下：
+    if expired_list:
+        body_lines.append("【🔴 已過期衛材（請立即下架/報廢）】")
+        body_lines.extend(expired_list)
+        body_lines.append("")
 
-{chr(10).join(alert_lines)}
+    if near_exp_list:
+        body_lines.append("【🟠 180天內即將到期衛材】")
+        body_lines.extend(near_exp_list)
+        body_lines.append("")
 
-發起時間：{datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}
-國立臺北大學衛生保健組 自動預警系統
-"""
+    if low_stock_list:
+        body_lines.append("【⚠️ 低於安全庫存 / 歸零（請評估請購）】")
+        body_lines.extend(low_stock_list)
+        body_lines.append("")
+
+    body = "\n".join(body_lines)
+    subject = f"【衛保組定時預警】{today_str} 衛材效期與安全庫存異常通知"
 
     try:
         send_smtp_email(sender_email, sender_password, recipient_email, subject, body)
         print(f"✅ 定時預警信件發送成功！收件人：{recipient_email}")
     except Exception as e:
         print(f"❌ 定時寄信失敗：{e}")
+
 
 if __name__ == "__main__":
     main()
