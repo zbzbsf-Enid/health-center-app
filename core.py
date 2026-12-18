@@ -143,4 +143,11 @@ def get_expiry_status(exp_str):
         except Exception:
             continue
 
-    if
+    if min_diff_days == 99999:
+        return "🟢 效期正常", 99999
+    elif min_diff_days < 0:
+        return f"🔴 已過期 ({abs(min_diff_days)}天前)", min_diff_days
+    elif min_diff_days <= 180:
+        return f"🟠 即將到期 ({min_diff_days}天後)", min_diff_days
+    else:
+        return "🟢 效期正常", min_diff_days
