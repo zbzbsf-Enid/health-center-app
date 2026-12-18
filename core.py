@@ -88,3 +88,39 @@ def save_local_backup(dataset):
         with open(DATA_FILE, "w", encoding="utf-8") as f:
             json.dump(dataset, f, ensure_ascii=False, indent=2)
     except Exception:
+        pass
+
+
+def save_data(dataset):
+    """雙向儲存：同時更新本地備份與寫回 Google 試算表"""
+    save_local_backup(dataset)
+
+    try:
+        gc = _get_gsheet_client()
+        if not gc:
+            return False, "未偵測到 GCP_SERVICE_ACCOUNT 金鑰，僅儲存於本地備份。"
+
+        sh = gc.open_by_key(SHEET_ID)
+        ws = sh.worksheet(SHEET_NAME)
+
+        df = pd.DataFrame(dataset)
+        for col in COLUMNS:
+            if col not in df.columns:
+                df[col] = "-" if col in ("有限期限/數量", "最後盤點日期") else 0
+        df = df[COLUMNS].fillna("")
+
+        values = [df.columns.tolist()] + df.values.tolist()
+        ws.clear()
+        ws.update(range_name="A1", values=values)
+        return True, "已成功雙向同步至 Google 試算表！"
+    except Exception as e:
+        return False, f"寫回 Google 試算表失敗（已存於本地）：{e}"
+
+
+def get_expiry_status(exp_str):
+    """掃描所有批號行數，找出距離今天最近（最急迫）的效期"""
+    if not exp_str or str(exp_str).strip() == "-":
+        return "🟢 效期正常", 99999
+
+    lines = str(exp_str).strip().split('\n')
+    min_diff_days = 99999
