@@ -56,9 +56,13 @@ if menu == "📊 庫存與效期總覽":
             if "歸零" in stock_status or "低於安全庫存" in stock_status:
                 low_stock_count += 1
 
-            rows.append({
+rows.append({
                 "品名": item.get("品名", ""),
                 "現有庫存": qty,
                 "單位": item.get("單位", ""),
                 "安全庫存": safety,
-                "庫存狀態":
+                "庫存狀態": stock_status,
+                "效期狀態": exp_status,
+                "有效期限/數量": str(exp_str).replace("\n", " | "),
+                "最後盤點日期": item.get("最後盤點日期", "-"),
+            })
