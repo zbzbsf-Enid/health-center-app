@@ -69,13 +69,11 @@ def load_data():
             ws = sh.worksheet(SHEET_NAME)
             records = ws.get_all_records()
             if records:
-                # 同步一份到本地當快取備份
                 save_local_backup(records)
                 return records
     except Exception as e:
         print(f"⚠️ 讀取 Google 試算表失敗，改用本地備份：{e}")
 
-    # 本地備份讀取
     if os.path.exists(DATA_FILE):
         try:
             with open(DATA_FILE, "r", encoding="utf-8") as f:
@@ -107,14 +105,12 @@ def save_data(dataset):
         sh = gc.open_by_key(SHEET_ID)
         ws = sh.worksheet(SHEET_NAME)
 
-        # 將 list of dict 轉成 DataFrame 並對齊欄位
         df = pd.DataFrame(dataset)
         for col in COLUMNS:
             if col not in df.columns:
                 df[col] = "-" if col in ("有限期限/數量", "最後盤點日期") else 0
         df = df[COLUMNS].fillna("")
 
-        # 清空並覆蓋寫回試算表
         values = [df.columns.tolist()] + df.values.tolist()
         ws.clear()
         ws.update(range_name="A1", values=values)
@@ -177,21 +173,4 @@ def get_stock_status(current_qty, safety_stock):
 def send_smtp_email(sender_email, sender_password, recipient_str, subject, body):
     """統一 SMTP 發信函式，支援逗號與分號多收件人，使用 Port 587 TLS"""
     if not sender_email or not sender_password:
-        raise ValueError("發件者信箱或 16 位數應用程式密碼未設定。")
-
-    recipients = [e.strip() for e in re.split(r'[;,]', recipient_str) if e.strip()]
-    if not recipients:
-        raise ValueError("請至少輸入一組有效的收件者 Email。")
-
-    msg = MIMEMultipart()
-    msg['From'] = sender_email.strip()
-    msg['To'] = ", ".join(recipients)
-    msg['Subject'] = subject
-    msg.attach(MIMEText(body, 'plain', 'utf-8'))
-
-    server = smtplib.SMTP('smtp.gmail.com', 587, timeout=15)
-    server.ehlo()
-    server.starttls()
-    server.login(sender_email.strip(), sender_password.replace(" ", ""))
-    server.sendmail(sender_email.strip(), recipients, msg.as_string())
-    server.quit()
+        raise ValueError("發件者信
