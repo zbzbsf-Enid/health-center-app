@@ -1,0 +1,730 @@
+{\rtf1\ansi\ansicpg950\cocoartf2580
+\cocoatextscaling0\cocoaplatform0{\fonttbl\f0\fswiss\fcharset0 Helvetica;\f1\fnil\fcharset136 PingFangTC-Regular;\f2\fnil\fcharset0 AppleColorEmoji;
+}
+{\colortbl;\red255\green255\blue255;}
+{\*\expandedcolortbl;;}
+\paperw11900\paperh16840\margl1440\margr1440\vieww11520\viewh8400\viewkind0
+\pard\tx566\tx1133\tx1700\tx2267\tx2834\tx3401\tx3968\tx4535\tx5102\tx5669\tx6236\tx6803\pardirnatural\partightenfactor0
+
+\f0\fs24 \cf0 import streamlit as st\
+import pandas as pd\
+from core import (\
+    load_data,\
+    save_data,\
+    get_expiry_status,\
+    get_stock_status,\
+    get_taiwan_today,\
+    send_smtp_email,\
+    generate_a4_html_report,\
+)\
+\
+st.set_page_config(page_title="
+\f1 \'bd\'c3\'ab\'4f\'b2\'d5\'bd\'c3\'a7\'f7\'ba\'de\'b2\'7a\'a8\'74\'b2\'ce
+\f0 ", page_icon="
+\f2 \uc0\u55356 \u57317 
+\f0 ", layout="wide")\
+\
+if "items_dataset" not in st.session_state:\
+    st.session_state.items_dataset = load_data()\
+\
+st.sidebar.title("
+\f2 \uc0\u55356 \u57317 
+\f0  
+\f1 \'a5\'5f\'a4\'6a\'bd\'c3\'ab\'4f\'b2\'d5
+\f0 ")\
+menu = st.sidebar.radio(\
+    "
+\f1 \'a5\'5c\'af\'e0\'bf\'ef\'b3\'e6
+\f0 ",\
+    ["
+\f2 \uc0\u55357 \u56522 
+\f0  
+\f1 \'ae\'77\'a6\'73\'bb\'50\'ae\'c4\'b4\'c1\'c1\'60\'c4\'fd
+\f0 ", "
+\f2 \uc0\u55357 \u56541 
+\f0  
+\f1 \'a8\'43\'a4\'eb\'bd\'4c\'c2\'49\'bb\'50\'b6\'69\'a5\'58\'b5\'6e\'b0\'4f
+\f0 ", "
+\f2 \uc0\u55357 \u56551 
+\f0  
+\f1 \'a4\'e2\'b0\'ca\'b1\'48\'b0\'65\'b9\'77\'c4\'b5\'b4\'fa\'b8\'d5
+\f0 "],\
+)\
+\
+if st.sidebar.button("
+\f2 \uc0\u55357 \u56580 
+\f0  
+\f1 \'b1\'71
+\f0  Google 
+\f1 \'b8\'d5\'ba\'e2\'aa\'ed\'ad\'ab\'b7\'73\'a6\'50\'a8\'42
+\f0 "):\
+    st.session_state.items_dataset = load_data()\
+    st.sidebar.success("
+\f1 \'a4\'77\'ad\'ab\'b7\'73\'a6\'50\'a8\'42\'b3\'cc\'b7\'73\'b8\'ea\'ae\'c6\'a1\'49
+\f0 ")\
+    st.rerun()\
+\
+# ==========================================\
+# 
+\f1 \'ad\'b6\'ad\'b1
+\f0  1
+\f1 \'a1\'47\'ae\'77\'a6\'73\'bb\'50\'ae\'c4\'b4\'c1\'c1\'60\'c4\'fd\'a1\'5d\'a7\'74
+\f0  A4 
+\f1 \'b1\'6d\'a6\'e2\'b3\'f8\'aa\'ed\'a4\'55\'b8\'fc\'a1\'5e
+\f0 \
+# ==========================================\
+if menu == "
+\f2 \uc0\u55357 \u56522 
+\f0  
+\f1 \'ae\'77\'a6\'73\'bb\'50\'ae\'c4\'b4\'c1\'c1\'60\'c4\'fd
+\f0 ":\
+    st.title("
+\f2 \uc0\u55357 \u56522 
+\f0  
+\f1 \'bd\'c3\'a7\'f7\'ae\'77\'a6\'73\'bb\'50\'ae\'c4\'b4\'c1\'c1\'60\'c4\'fd
+\f0 ")\
+    st.caption("
+\f1 \'b8\'ea\'ae\'c6\'a8\'d3\'b7\'bd\'a1\'47
+\f0 Google 
+\f1 \'b8\'d5\'ba\'e2\'aa\'ed\'c2\'f9\'a6\'56\'a7\'59\'ae\'c9\'a6\'50\'a8\'42
+\f0 ")\
+\
+    dataset = st.session_state.items_dataset\
+    if not dataset:\
+        st.warning("
+\f1 \'a5\'d8\'ab\'65\'c5\'aa\'a8\'fa\'a4\'a3\'a8\'ec\'b8\'ea\'ae\'c6\'a1\'41\'bd\'d0\'bd\'54\'bb\'7b
+\f0  Google 
+\f1 \'b8\'d5\'ba\'e2\'aa\'ed\'b3\'73\'bd\'75\'a9\'ce\'c5\'76\'ad\'ad\'b3\'5d\'a9\'77\'a1\'43
+\f0 ")\
+    else:\
+        rows = []\
+        expired_count = 0\
+        near_exp_count = 0\
+        low_stock_count = 0\
+\
+        for item in dataset:\
+            qty = item.get("p7", item.get("p1", 0))\
+            safety = item.get("
+\f1 \'a6\'77\'a5\'fe\'ae\'77\'a6\'73
+\f0 ", 0)\
+            exp_str = item.get("
+\f1 \'a6\'b3\'ad\'ad\'b4\'c1\'ad\'ad
+\f0 /
+\f1 \'bc\'c6\'b6\'71
+\f0 ", "-")\
+            exp_status, days = get_expiry_status(exp_str)\
+            stock_status = get_stock_status(qty, safety)\
+\
+            if "
+\f1 \'a4\'77\'b9\'4c\'b4\'c1
+\f0 " in exp_status:\
+                expired_count += 1\
+            elif "
+\f1 \'a7\'59\'b1\'4e\'a8\'ec\'b4\'c1
+\f0 " in exp_status:\
+                near_exp_count += 1\
+            if "
+\f1 \'c2\'6b\'b9\'73
+\f0 " in stock_status or "
+\f1 \'a7\'43\'a9\'f3\'a6\'77\'a5\'fe\'ae\'77\'a6\'73
+\f0 " in stock_status:\
+                low_stock_count += 1\
+\
+            rows.append(\{\
+                "
+\f1 \'ab\'7e\'a6\'57
+\f0 ": item.get("
+\f1 \'ab\'7e\'a6\'57
+\f0 ", ""),\
+                "
+\f1 \'b2\'7b\'a6\'b3\'ae\'77\'a6\'73
+\f0 ": qty,\
+                "
+\f1 \'b3\'e6\'a6\'ec
+\f0 ": item.get("
+\f1 \'b3\'e6\'a6\'ec
+\f0 ", ""),\
+                "
+\f1 \'a6\'77\'a5\'fe\'ae\'77\'a6\'73
+\f0 ": safety,\
+                "
+\f1 \'ae\'77\'a6\'73\'aa\'ac\'ba\'41
+\f0 ": stock_status,\
+                "
+\f1 \'ae\'c4\'b4\'c1\'aa\'ac\'ba\'41
+\f0 ": exp_status,\
+                "
+\f1 \'a6\'b3\'ae\'c4\'b4\'c1\'ad\'ad
+\f0 /
+\f1 \'bc\'c6\'b6\'71
+\f0 ": str(exp_str).replace("\\n", " | "),\
+                "
+\f1 \'b3\'cc\'ab\'e1\'bd\'4c\'c2\'49\'a4\'e9\'b4\'c1
+\f0 ": item.get("
+\f1 \'b3\'cc\'ab\'e1\'bd\'4c\'c2\'49\'a4\'e9\'b4\'c1
+\f0 ", "-"),\
+            \})\
+\
+        c1, c2, c3, c4 = st.columns(4)\
+        c1.metric("
+\f1 \'c1\'60\'bd\'c3\'a7\'f7\'ab\'7e\'b6\'b5\'bc\'c6
+\f0 ", len(rows))\
+        c2.metric("
+\f2 \uc0\u55357 \u56628 
+\f0  
+\f1 \'a4\'77\'b9\'4c\'b4\'c1\'ab\'7e\'b6\'b5
+\f0 ", expired_count)\
+        c3.metric("
+\f2 \uc0\u55357 \u57312 
+\f0  180
+\f1 \'a4\'d1\'a4\'ba\'a8\'ec\'b4\'c1
+\f0 ", near_exp_count)\
+        c4.metric("
+\f2 \uc0\u9888 \u65039 
+\f0  
+\f1 \'a7\'43\'ae\'77\'a6\'73
+\f0 /
+\f1 \'c2\'6b\'b9\'73
+\f0 ", low_stock_count)\
+\
+        df_view = pd.DataFrame(rows)\
+        filter_opt = st.selectbox(\
+            "
+\f1 \'bf\'7a\'bf\'ef\'c0\'cb\'b5\'f8
+\f0 ",\
+            ["
+\f1 \'c5\'e3\'a5\'dc\'a5\'fe\'b3\'a1
+\f0 ", "
+\f1 \'a5\'75\'ac\'dd\'b2\'a7\'b1\'60
+\f0  (
+\f1 \'b9\'4c\'b4\'c1
+\f0 /
+\f1 \'a7\'59\'b4\'c1
+\f0 /
+\f1 \'a7\'43\'ae\'77\'a6\'73
+\f0 )", "
+\f1 \'a5\'75\'ac\'dd\'a4\'77\'b9\'4c\'b4\'c1
+\f0 ", "
+\f1 \'a5\'75\'ac\'dd\'a7\'43\'a9\'f3\'a6\'77\'a5\'fe\'ae\'77\'a6\'73
+\f0 "],\
+        )\
+\
+        if filter_opt == "
+\f1 \'a5\'75\'ac\'dd\'b2\'a7\'b1\'60
+\f0  (
+\f1 \'b9\'4c\'b4\'c1
+\f0 /
+\f1 \'a7\'59\'b4\'c1
+\f0 /
+\f1 \'a7\'43\'ae\'77\'a6\'73
+\f0 )":\
+            df_view = df_view[\
+                df_view["
+\f1 \'ae\'c4\'b4\'c1\'aa\'ac\'ba\'41
+\f0 "].str.contains("
+\f1 \'a4\'77\'b9\'4c\'b4\'c1
+\f0 |
+\f1 \'a7\'59\'b1\'4e\'a8\'ec\'b4\'c1
+\f0 ")\
+                | df_view["
+\f1 \'ae\'77\'a6\'73\'aa\'ac\'ba\'41
+\f0 "].str.contains("
+\f1 \'c2\'6b\'b9\'73
+\f0 |
+\f1 \'a7\'43\'a9\'f3\'a6\'77\'a5\'fe\'ae\'77\'a6\'73
+\f0 ")\
+            ]\
+        elif filter_opt == "
+\f1 \'a5\'75\'ac\'dd\'a4\'77\'b9\'4c\'b4\'c1
+\f0 ":\
+            df_view = df_view[df_view["
+\f1 \'ae\'c4\'b4\'c1\'aa\'ac\'ba\'41
+\f0 "].str.contains("
+\f1 \'a4\'77\'b9\'4c\'b4\'c1
+\f0 ")]\
+        elif filter_opt == "
+\f1 \'a5\'75\'ac\'dd\'a7\'43\'a9\'f3\'a6\'77\'a5\'fe\'ae\'77\'a6\'73
+\f0 ":\
+            df_view = df_view[df_view["
+\f1 \'ae\'77\'a6\'73\'aa\'ac\'ba\'41
+\f0 "].str.contains("
+\f1 \'c2\'6b\'b9\'73
+\f0 |
+\f1 \'a7\'43\'a9\'f3\'a6\'77\'a5\'fe\'ae\'77\'a6\'73
+\f0 ")]\
+\
+        st.dataframe(df_view, use_container_width=True, hide_index=True)\
+\
+        st.divider()\
+        st.subheader("
+\f2 \uc0\u55357 \u56744 \u65039 
+\f0  A4 
+\f1 \'b1\'6d\'a6\'e2\'b3\'f8\'aa\'ed\'a6\'db\'b0\'ca\'a5\'cd\'a6\'a8
+\f0 ")\
+        report_date_str = get_taiwan_today().strftime("%Y-%m-%d")\
+        a4_html = generate_a4_html_report(dataset, report_date_str)\
+\
+        st.download_button(\
+            label="
+\f2 \uc0\u55357 \u56549 
+\f0  
+\f1 \'a4\'55\'b8\'fc
+\f0  A4 
+\f1 \'b1\'6d\'a6\'e2\'b3\'f8\'aa\'ed\'a1\'5d\'b6\'7d\'b1\'d2\'ab\'e1\'a5\'69\'a4\'40\'c1\'e4\'a6\'43\'a6\'4c\'a9\'ce\'a5\'74\'a6\'73
+\f0  PDF
+\f1 \'a1\'5e
+\f0 ",\
+            data=a4_html.encode("utf-8"),\
+            file_name=f"
+\f1 \'a5\'5f\'a4\'6a\'bd\'c3\'ab\'4f\'b2\'d5
+\f0 _
+\f1 \'bd\'c3\'a7\'f7\'bd\'4c\'c2\'49\'b3\'f8\'aa\'ed
+\f0 _\{report_date_str\}.html",\
+            mime="text/html",\
+            type="primary",\
+        )\
+\
+# ==========================================\
+# 
+\f1 \'ad\'b6\'ad\'b1
+\f0  2
+\f1 \'a1\'47\'a8\'43\'a4\'eb\'bd\'4c\'c2\'49\'bb\'50\'b6\'69\'a5\'58\'b5\'6e\'b0\'4f\'a1\'5d
+\f0 Excel 
+\f1 \'a4\'6a\'aa\'ed\'a7\'e5\'a6\'b8\'bd\'73\'bf\'e8\'aa\'a9\'a1\'5e
+\f0 \
+# ==========================================\
+elif menu == "
+\f2 \uc0\u55357 \u56541 
+\f0  
+\f1 \'a8\'43\'a4\'eb\'bd\'4c\'c2\'49\'bb\'50\'b6\'69\'a5\'58\'b5\'6e\'b0\'4f
+\f0 ":\
+    st.title("
+\f2 \uc0\u55357 \u56541 
+\f0  
+\f1 \'a8\'43\'a4\'eb\'bd\'4c\'c2\'49\'bb\'50\'b6\'69\'a5\'58\'b5\'6e\'b0\'4f
+\f0 ")\
+    st.caption("
+\f1 \'b9\'b3
+\f0  Excel 
+\f1 \'a4\'40\'bc\'cb\'aa\'bd\'b1\'b5\'a6\'62\'aa\'ed\'ae\'e6\'a4\'ba\'c2\'49\'bf\'ef\'ad\'d7\'a7\'ef\'bc\'c6\'b6\'71\'a1\'42\'ae\'c4\'b4\'c1\'bb\'50\'a4\'e9\'b4\'c1\'a1\'41\'a7\'ef\'a7\'b9\'ab\'e1\'ab\'f6\'a4\'40\'a6\'b8\'a1\'75\'c0\'78\'a6\'73\'a1\'76\'a7\'59\'a5\'69\'a5\'fe\'b3\'a1\'a6\'50\'a8\'42\'a6\'5e
+\f0  Google 
+\f1 \'b8\'d5\'ba\'e2\'aa\'ed\'a1\'49
+\f0 ")\
+\
+    today_tw = get_taiwan_today()\
+    today_str = today_tw.strftime("%Y-%m-%d")\
+\
+    with st.expander("
+\f2 \uc0\u10133 
+\f0  
+\f1 \'c2\'49\'a6\'b9\'b7\'73\'bc\'57\'bd\'c3\'a7\'f7\'ab\'7e\'b6\'b5\'a1\'5d\'ad\'59\'b2\'4d\'b3\'e6\'a4\'a4\'a9\'7c\'a5\'bc\'ab\'d8\'a5\'df\'a1\'5e
+\f0 "):\
+        with st.form("add_new_item_form", clear_on_submit=True):\
+            nc1, nc2, nc3 = st.columns(3)\
+            with nc1:\
+                new_name = st.text_input("
+\f1 \'bd\'c3\'a7\'f7\'ab\'7e\'a6\'57
+\f0  *", placeholder="
+\f1 \'a8\'d2\'a6\'70\'a1\'47
+\f0 3M 
+\f1 \'a8\'be\'a4\'f4\'b6\'4b\'a5\'ac
+\f0 ")\
+                new_unit = st.text_input("
+\f1 \'b3\'e6\'a6\'ec
+\f0  *", placeholder="
+\f1 \'a8\'d2\'a6\'70\'a1\'47\'b2\'b0\'a1\'42\'a5\'5d\'a1\'42\'b1\'b2
+\f0 ")\
+            with nc2:\
+                new_qty = st.number_input("
+\f1 \'aa\'ec\'a9\'6c\'b2\'7b\'a6\'b3\'ae\'77\'a6\'73\'b6\'71
+\f0 ", min_value=0, value=0)\
+                new_safety = st.number_input("
+\f1 \'a6\'77\'a5\'fe\'ae\'77\'a6\'73\'c4\'b5\'a7\'d9\'ad\'c8
+\f0 ", min_value=0, value=5)\
+                new_date = st.date_input("
+\f2 \uc0\u55357 \u56517 
+\f0  
+\f1 \'ab\'d8\'c0\'c9
+\f0 /
+\f1 \'bd\'4c\'c2\'49\'a4\'e9\'b4\'c1
+\f0 ", value=today_tw)\
+            with nc3:\
+                new_exp = st.text_area(\
+                    "
+\f1 \'a6\'b3\'ae\'c4\'b4\'c1\'ad\'ad
+\f0 /
+\f1 \'bc\'c6\'b6\'71
+\f0  (
+\f1 \'bf\'ef\'b6\'f1
+\f0 )",\
+                    value="-",\
+                    height=100,\
+                    help="
+\f1 \'ae\'e6\'a6\'a1\'a1\'47
+\f0 YYYYMMDD/
+\f1 \'bc\'c6\'b6\'71\'a1\'41\'a6\'68\'a7\'e5\'b8\'b9\'bd\'d0\'b4\'ab\'a6\'e6\'a1\'46\'b5\'4c\'ae\'c4\'b4\'c1\'bd\'d0\'b6\'f1
+\f0  -",\
+                )\
+\
+            if st.form_submit_button("
+\f2 \uc0\u9989 
+\f0  
+\f1 \'bd\'54\'bb\'7b\'b7\'73\'bc\'57\'a8\'c3\'a6\'50\'a8\'42\'a6\'dc
+\f0  Google 
+\f1 \'b8\'d5\'ba\'e2\'aa\'ed
+\f0 "):\
+                clean_name = new_name.strip()\
+                clean_unit = new_unit.strip()\
+                if not clean_name or not clean_unit:\
+                    st.error("
+\f1 \'bd\'d0\'b0\'c8\'a5\'b2\'b6\'f1\'bc\'67\'a1\'75\'bd\'c3\'a7\'f7\'ab\'7e\'a6\'57\'a1\'76\'bb\'50\'a1\'75\'b3\'e6\'a6\'ec\'a1\'76\'a1\'43
+\f0 ")\
+                elif any(item.get("
+\f1 \'ab\'7e\'a6\'57
+\f0 ") == clean_name for item in st.session_state.items_dataset):\
+                    st.warning(f"
+\f1 \'a1\'75
+\f0 \{clean_name\}
+\f1 \'a1\'76\'a4\'77\'b8\'67\'a6\'73\'a6\'62\'a9\'f3\'b2\'4d\'b3\'e6\'a4\'a4\'a1\'41\'bd\'d0\'aa\'bd\'b1\'b5\'a6\'62\'a4\'55\'a4\'e8\'a4\'6a\'aa\'ed\'ad\'d7\'a7\'ef\'a7\'59\'a5\'69\'a1\'43
+\f0 ")\
+                else:\
+                    new_item = \{\
+                        "
+\f1 \'ab\'7e\'a6\'57
+\f0 ": clean_name,\
+                        "
+\f1 \'b3\'e6\'a6\'ec
+\f0 ": clean_unit,\
+                        "
+\f1 \'a6\'77\'a5\'fe\'ae\'77\'a6\'73
+\f0 ": int(new_safety),\
+                        "p1": int(new_qty), "p2": int(new_qty), "u1": 0,\
+                        "p3": int(new_qty), "u2": 0, "p4": int(new_qty), "u3": 0,\
+                        "p5": int(new_qty), "u4": 0, "p6": int(new_qty), "u5": 0,\
+                        "p7": int(new_qty), "u6": 0,\
+                        "
+\f1 \'c1\'60\'a8\'cf\'a5\'ce\'b6\'71
+\f0 ": 0,\
+                        "
+\f1 \'a6\'b3\'ad\'ad\'b4\'c1\'ad\'ad
+\f0 /
+\f1 \'bc\'c6\'b6\'71
+\f0 ": new_exp.strip() if new_exp.strip() else "-",\
+                        "
+\f1 \'b3\'cc\'ab\'e1\'bd\'4c\'c2\'49\'a4\'e9\'b4\'c1
+\f0 ": new_date.strftime("%Y-%m-%d"),\
+                    \}\
+                    st.session_state.items_dataset.append(new_item)\
+                    ok, msg = save_data(st.session_state.items_dataset)\
+                    if ok:\
+                        st.success(f"
+\f2 \uc0\u55356 \u57225 
+\f0  
+\f1 \'a4\'77\'b7\'73\'bc\'57
+\f0  **\{clean_name\}**
+\f1 \'a1\'5d
+\f0 \{new_qty\} \{clean_unit\}
+\f1 \'a1\'5e
+\f0 \'97 \{msg\}")\
+                    else:\
+                        st.warning(msg)\
+                    st.rerun()\
+\
+    st.divider()\
+\
+    dataset = st.session_state.items_dataset\
+    if not dataset:\
+        st.warning("
+\f1 \'a5\'d8\'ab\'65\'c5\'aa\'a8\'fa\'a4\'a3\'a8\'ec\'b8\'ea\'ae\'c6\'a1\'41\'bd\'d0\'bd\'54\'bb\'7b
+\f0  Google 
+\f1 \'b8\'d5\'ba\'e2\'aa\'ed\'b3\'73\'bd\'75\'a9\'ce\'c5\'76\'ad\'ad\'b3\'5d\'a9\'77\'a1\'43
+\f0 ")\
+    else:\
+        col_search, col_auto = st.columns([2, 2])\
+        with col_search:\
+            search_kw = st.text_input("
+\f2 \uc0\u55357 \u56589 
+\f0  
+\f1 \'a7\'d6\'b3\'74\'b7\'6a\'b4\'4d\'ab\'7e\'a6\'57\'a1\'5d\'bf\'ef\'b6\'f1\'a1\'41\'af\'64\'aa\'c5\'c5\'e3\'a5\'dc\'a5\'fe\'b3\'a1\'a1\'5e
+\f0 ", placeholder="
+\f1 \'bf\'e9\'a4\'4a\'c3\'f6\'c1\'e4\'a6\'72\'bf\'7a\'bf\'ef\'a1\'41\'a8\'d2\'a6\'70\'a1\'47\'b4\'d6\'b4\'ce\'a1\'42\'af\'c8\'bd\'a6
+\f0 ...")\
+        with col_auto:\
+            auto_date = st.checkbox(f"
+\f1 \'c0\'78\'a6\'73\'ae\'c9\'a1\'41\'a6\'db\'b0\'ca\'b1\'4e\'a6\'b3\'ad\'d7\'a7\'ef\'a6\'43\'aa\'ba\'a1\'75\'b3\'cc\'ab\'e1\'bd\'4c\'c2\'49\'a4\'e9\'b4\'c1\'a1\'76\'a7\'f3\'b7\'73\'ac\'b0\'a4\'b5\'a4\'d1\'a1\'5d
+\f0 \{today_str\}
+\f1 \'a1\'5e
+\f0 ", value=True)\
+\
+        edit_rows = []\
+        for idx, item in enumerate(dataset):\
+            name = str(item.get("
+\f1 \'ab\'7e\'a6\'57
+\f0 ", ""))\
+            if search_kw and search_kw.lower() not in name.lower():\
+                continue\
+            edit_rows.append(\{\
+                "_idx": idx,\
+                "
+\f1 \'ab\'7e\'a6\'57
+\f0 ": name,\
+                "
+\f1 \'b3\'e6\'a6\'ec
+\f0 ": str(item.get("
+\f1 \'b3\'e6\'a6\'ec
+\f0 ", "")),\
+                "
+\f1 \'b2\'7b\'a6\'b3\'ae\'77\'a6\'73
+\f0 ": int(item.get("p7", item.get("p1", 0)) or 0),\
+                "
+\f1 \'a6\'77\'a5\'fe\'ae\'77\'a6\'73
+\f0 ": int(item.get("
+\f1 \'a6\'77\'a5\'fe\'ae\'77\'a6\'73
+\f0 ", 0) or 0),\
+                "
+\f1 \'a6\'b3\'ad\'ad\'b4\'c1\'ad\'ad
+\f0 /
+\f1 \'bc\'c6\'b6\'71
+\f0 ": str(item.get("
+\f1 \'a6\'b3\'ad\'ad\'b4\'c1\'ad\'ad
+\f0 /
+\f1 \'bc\'c6\'b6\'71
+\f0 ", "-")),\
+                "
+\f1 \'b3\'cc\'ab\'e1\'bd\'4c\'c2\'49\'a4\'e9\'b4\'c1
+\f0 ": str(item.get("
+\f1 \'b3\'cc\'ab\'e1\'bd\'4c\'c2\'49\'a4\'e9\'b4\'c1
+\f0 ", "") or today_str),\
+            \})\
+\
+        df_edit = pd.DataFrame(edit_rows)\
+\
+        with st.form("batch_edit_form"):\
+            edited_df = st.data_editor(\
+                df_edit,\
+                use_container_width=True,\
+                hide_index=True,\
+                height=520,\
+                disabled=["_idx", "
+\f1 \'ab\'7e\'a6\'57
+\f0 ", "
+\f1 \'b3\'e6\'a6\'ec
+\f0 "],\
+                column_config=\{\
+                    "_idx": None,\
+                    "
+\f1 \'ab\'7e\'a6\'57
+\f0 ": st.column_config.TextColumn("
+\f1 \'ab\'7e\'a6\'57
+\f0 ", width="medium"),\
+                    "
+\f1 \'b3\'e6\'a6\'ec
+\f0 ": st.column_config.TextColumn("
+\f1 \'b3\'e6\'a6\'ec
+\f0 ", width="small"),\
+                    "
+\f1 \'b2\'7b\'a6\'b3\'ae\'77\'a6\'73
+\f0 ": st.column_config.NumberColumn("
+\f1 \'b2\'7b\'a6\'b3\'ae\'77\'a6\'73
+\f0 ", min_value=0, step=1, format="%d"),\
+                    "
+\f1 \'a6\'77\'a5\'fe\'ae\'77\'a6\'73
+\f0 ": st.column_config.NumberColumn("
+\f1 \'a6\'77\'a5\'fe\'ae\'77\'a6\'73
+\f0 ", min_value=0, step=1, format="%d"),\
+                    "
+\f1 \'a6\'b3\'ad\'ad\'b4\'c1\'ad\'ad
+\f0 /
+\f1 \'bc\'c6\'b6\'71
+\f0 ": st.column_config.TextColumn("
+\f1 \'a6\'b3\'ad\'ad\'b4\'c1\'ad\'ad
+\f0 /
+\f1 \'bc\'c6\'b6\'71
+\f0  (
+\f1 \'a6\'68\'a7\'e5\'b8\'b9\'a5\'ce
+\f0  | 
+\f1 \'a9\'ce\'b4\'ab\'a6\'e6\'a4\'c0\'b9\'6a
+\f0 )", width="large"),\
+                    "
+\f1 \'b3\'cc\'ab\'e1\'bd\'4c\'c2\'49\'a4\'e9\'b4\'c1
+\f0 ": st.column_config.TextColumn("
+\f1 \'b3\'cc\'ab\'e1\'bd\'4c\'c2\'49\'a4\'e9\'b4\'c1
+\f0  (YYYY-MM-DD)", width="small"),\
+                \},\
+            )\
+\
+            submitted = st.form_submit_button("
+\f2 \uc0\u55357 \u56510 
+\f0  
+\f1 \'a4\'40\'a6\'b8\'c0\'78\'a6\'73\'a9\'d2\'a6\'b3\'c5\'dc\'a7\'f3\'a8\'c3\'c2\'f9\'a6\'56\'a6\'50\'a8\'42\'a6\'5e
+\f0  Google 
+\f1 \'b8\'d5\'ba\'e2\'aa\'ed
+\f0 ", type="primary")\
+            if submitted:\
+                changed_count = 0\
+                for i in range(len(edited_df)):\
+                    orig_idx = int(edited_df.iloc[i]["_idx"])\
+                    new_qty = int(edited_df.iloc[i]["
+\f1 \'b2\'7b\'a6\'b3\'ae\'77\'a6\'73
+\f0 "])\
+                    new_safety = int(edited_df.iloc[i]["
+\f1 \'a6\'77\'a5\'fe\'ae\'77\'a6\'73
+\f0 "])\
+                    new_exp = str(edited_df.iloc[i]["
+\f1 \'a6\'b3\'ad\'ad\'b4\'c1\'ad\'ad
+\f0 /
+\f1 \'bc\'c6\'b6\'71
+\f0 "]).strip() or "-"\
+                    new_date = str(edited_df.iloc[i]["
+\f1 \'b3\'cc\'ab\'e1\'bd\'4c\'c2\'49\'a4\'e9\'b4\'c1
+\f0 "]).strip() or today_str\
+\
+                    old_qty = int(dataset[orig_idx].get("p7", dataset[orig_idx].get("p1", 0)) or 0)\
+                    old_safety = int(dataset[orig_idx].get("
+\f1 \'a6\'77\'a5\'fe\'ae\'77\'a6\'73
+\f0 ", 0) or 0)\
+                    old_exp = str(dataset[orig_idx].get("
+\f1 \'a6\'b3\'ad\'ad\'b4\'c1\'ad\'ad
+\f0 /
+\f1 \'bc\'c6\'b6\'71
+\f0 ", "-")).strip() or "-"\
+                    old_date = str(dataset[orig_idx].get("
+\f1 \'b3\'cc\'ab\'e1\'bd\'4c\'c2\'49\'a4\'e9\'b4\'c1
+\f0 ", "")).strip()\
+\
+                    is_changed = (\
+                        new_qty != old_qty\
+                        or new_safety != old_safety\
+                        or new_exp != old_exp\
+                        or new_date != old_date\
+                    )\
+\
+                    if is_changed:\
+                        dataset[orig_idx]["p7"] = new_qty\
+                        dataset[orig_idx]["
+\f1 \'a6\'77\'a5\'fe\'ae\'77\'a6\'73
+\f0 "] = new_safety\
+                        dataset[orig_idx]["
+\f1 \'a6\'b3\'ad\'ad\'b4\'c1\'ad\'ad
+\f0 /
+\f1 \'bc\'c6\'b6\'71
+\f0 "] = new_exp\
+                        dataset[orig_idx]["
+\f1 \'b3\'cc\'ab\'e1\'bd\'4c\'c2\'49\'a4\'e9\'b4\'c1
+\f0 "] = today_str if (auto_date and new_date == old_date) else new_date\
+                        changed_count += 1\
+\
+                if changed_count == 0:\
+                    st.info("
+\f1 \'a8\'53\'a6\'b3\'b0\'bb\'b4\'fa\'a8\'ec\'a5\'f4\'a6\'f3\'ad\'d7\'a7\'ef\'a1\'43
+\f0 ")\
+                else:\
+                    st.session_state.items_dataset = dataset\
+                    ok, msg = save_data(dataset)\
+                    if ok:\
+                        st.success(f"
+\f2 \uc0\u9989 
+\f0  
+\f1 \'a4\'77\'a7\'e5\'a6\'b8\'a7\'f3\'b7\'73
+\f0  **\{changed_count\}** 
+\f1 \'b6\'b5\'bd\'c3\'a7\'f7
+\f0  \'97 \{msg\}")\
+                    else:\
+                        st.warning(msg)\
+                    st.rerun()\
+\
+# ==========================================\
+# 
+\f1 \'ad\'b6\'ad\'b1
+\f0  3
+\f1 \'a1\'47\'a4\'e2\'b0\'ca\'b1\'48\'b0\'65\'b9\'77\'c4\'b5\'b4\'fa\'b8\'d5
+\f0 \
+# ==========================================\
+elif menu == "
+\f2 \uc0\u55357 \u56551 
+\f0  
+\f1 \'a4\'e2\'b0\'ca\'b1\'48\'b0\'65\'b9\'77\'c4\'b5\'b4\'fa\'b8\'d5
+\f0 ":\
+    st.title("
+\f2 \uc0\u55357 \u56551 
+\f0  
+\f1 \'a4\'e2\'b0\'ca\'b1\'48\'b0\'65\'b9\'77\'c4\'b5\'ab\'48\'b4\'fa\'b8\'d5
+\f0 ")\
+\
+    default_sender = st.secrets.get("SENDER_EMAIL", "zbzbsf@gm.ntpu.edu.tw") if hasattr(st, "secrets") else "zbzbsf@gm.ntpu.edu.tw"\
+    default_recipient = st.secrets.get("RECIPIENT_EMAIL", "health@mail.ntpu.edu.tw") if hasattr(st, "secrets") else "health@mail.ntpu.edu.tw"\
+\
+    with st.form("manual_email_form"):\
+        sender = st.text_input("
+\f1 \'b1\'48\'a5\'f3\'aa\'cc
+\f0  Gmail", value=default_sender)\
+        app_pwd = st.text_input("16 
+\f1 \'a6\'ec\'bc\'c6
+\f0  Google 
+\f1 \'c0\'b3\'a5\'ce\'b5\'7b\'a6\'a1\'b1\'4b\'bd\'58
+\f0 ", type="password", help="
+\f1 \'ab\'d8\'c4\'b3\'b3\'5d\'a9\'77\'a9\'f3
+\f0  Streamlit Secrets")\
+        recipient = st.text_input("
+\f1 \'a6\'ac\'a5\'f3\'aa\'cc
+\f0  Email
+\f1 \'a1\'5d\'a6\'68\'a4\'48\'bd\'d0\'a5\'ce\'b3\'72\'b8\'b9\'a4\'c0\'b9\'6a\'a1\'5e
+\f0 ", value=default_recipient)\
+        if st.form_submit_button("
+\f2 \uc0\u55357 \u56552 
+\f0  
+\f1 \'a5\'df\'a7\'59\'b1\'bd\'b4\'79\'a8\'c3\'b1\'48\'a5\'58\'b4\'fa\'b8\'d5\'ab\'48
+\f0 "):\
+            dataset = st.session_state.items_dataset\
+            alerts = []\
+            for item in dataset:\
+                name = item.get("
+\f1 \'ab\'7e\'a6\'57
+\f0 ", "")\
+                qty = item.get("p7", item.get("p1", 0))\
+                safety = item.get("
+\f1 \'a6\'77\'a5\'fe\'ae\'77\'a6\'73
+\f0 ", 0)\
+                exp_status, _ = get_expiry_status(item.get("
+\f1 \'a6\'b3\'ad\'ad\'b4\'c1\'ad\'ad
+\f0 /
+\f1 \'bc\'c6\'b6\'71
+\f0 ", "-"))\
+                stock_status = get_stock_status(qty, safety)\
+                if "
+\f1 \'a5\'bf\'b1\'60
+\f0 " not in exp_status or "
+\f1 \'a5\'52\'a8\'ac
+\f0 " not in stock_status:\
+                    alerts.append(f"- \{name\} | 
+\f1 \'ae\'77\'a6\'73
+\f0 : \{qty\} (\{stock_status\}) | 
+\f1 \'ae\'c4\'b4\'c1
+\f0 : \{exp_status\}")\
+\
+            body = f"
+\f1 \'a1\'69\'bd\'c3\'ab\'4f\'b2\'d5\'bd\'c3\'a7\'f7\'b9\'77\'c4\'b5\'b4\'fa\'b8\'d5\'a1\'6a
+\f0 \\n
+\f1 \'bd\'4c\'c2\'49\'b1\'bd\'b4\'79\'a4\'e9\'b4\'c1\'a1\'47
+\f0 \{get_taiwan_today()\}\\n\\n"\
+            body += "\\n".join(alerts) if alerts else "
+\f2 \uc0\u55356 \u57225 
+\f0  
+\f1 \'a9\'d2\'a6\'b3\'bd\'c3\'a7\'f7\'ae\'c4\'b4\'c1\'bb\'50\'ae\'77\'a6\'73\'ac\'d2\'a5\'bf\'b1\'60\'a1\'49
+\f0 "\
+\
+            try:\
+                send_smtp_email(sender, app_pwd, recipient, f"
+\f1 \'a1\'69\'bd\'c3\'ab\'4f\'b2\'d5\'a4\'e2\'b0\'ca\'b4\'fa\'b8\'d5\'a1\'6a\'bd\'c3\'a7\'f7\'ae\'c4\'b4\'c1\'bb\'50\'ae\'77\'a6\'73\'b3\'71\'aa\'be
+\f0  (\{get_taiwan_today()\})", body)\
+                st.success("
+\f2 \uc0\u9989 
+\f0  
+\f1 \'b4\'fa\'b8\'d5\'ab\'48\'b5\'6f\'b0\'65\'a6\'a8\'a5\'5c\'a1\'49\'bd\'d0\'a6\'dc\'a6\'ac\'a5\'f3\'ab\'48\'bd\'63\'ac\'64\'a6\'ac\'a1\'43
+\f0 ")\
+            except Exception as e:\
+                st.error(f"
+\f2 \uc0\u10060 
+\f0  
+\f1 \'b5\'6f\'b0\'65\'a5\'a2\'b1\'d1\'a1\'47
+\f0 \{e\}")}
