@@ -124,17 +124,23 @@ def get_expiry_status(exp_str):
 
     lines = str(exp_str).strip().split('\n')
     min_diff_days = 99999
+    today = pd.to_datetime(get_taiwan_today())
 
-def get_stock_status(current_qty, safety_stock):
-    """判斷低庫存預警"""
-    try:
-        current_qty = int(current_qty)
-        safety_stock = int(safety_stock)
-    except Exception:
-        return "🟢 庫存充足"
+    for line in lines:
+        date_part = line.split('/')[0].strip()
+        if len(date_part) == 8:
+            formatted = f"{date_part[:4]}-{date_part[4:6]}-{date_part[6:]}"
+        elif len(date_part) == 6:
+            formatted = f"{date_part[:4]}-{date_part[4:6]}-28"
+        else:
+            continue
 
-    if current_qty == 0:
-        return "🚨 庫存歸零 (急需請購)"
-    elif current_qty <= safety_stock:
-        return f"⚠️ 低於安全庫存 (安全值:{safety_stock})"
-    return "🟢 庫存充足"
+        try:
+            exp_dt = pd.to_datetime(formatted)
+            diff_days = (exp_dt - today).days
+            if diff_days < min_diff_days:
+                min_diff_days = diff_days
+        except Exception:
+            continue
+
+    if
