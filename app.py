@@ -7,6 +7,7 @@ from core import (
     get_stock_status,
     get_taiwan_today,
     send_smtp_email,
+    generate_a4_html_report,
 )
 
 st.set_page_config(page_title="衛保組衛材管理系統", page_icon="🏥", layout="wide")
@@ -28,7 +29,7 @@ if st.sidebar.button("🔄 從 Google 試算表重新同步"):
     st.rerun()
 
 # ==========================================
-# 頁面 1：庫存與效期總覽
+# 頁面 1：庫存與效期總覽（含 A4 彩色報表下載）
 # ==========================================
 if menu == "📊 庫存與效期總覽":
     st.title("📊 衛材庫存與效期總覽")
@@ -93,6 +94,19 @@ if menu == "📊 庫存與效期總覽":
 
         st.dataframe(df_view, use_container_width=True, hide_index=True)
 
+        st.divider()
+        st.subheader("🖨️ A4 彩色報表自動生成")
+        report_date_str = get_taiwan_today().strftime("%Y-%m-%d")
+        a4_html = generate_a4_html_report(dataset, report_date_str)
+
+        st.download_button(
+            label="📥 下載 A4 彩色報表（開啟後可一鍵列印或另存 PDF）",
+            data=a4_html.encode("utf-8"),
+            file_name=f"北大衛保組_衛材盤點報表_{report_date_str}.html",
+            mime="text/html",
+            type="primary",
+        )
+
 # ==========================================
 # 頁面 2：每月盤點與進出登記（Excel 大表批次編輯版）
 # ==========================================
@@ -126,124 +140,4 @@ elif menu == "📝 每月盤點與進出登記":
                 clean_name = new_name.strip()
                 clean_unit = new_unit.strip()
                 if not clean_name or not clean_unit:
-                    st.error("請務必填寫「衛材品名」與「單位」。")
-                elif any(item.get("品名") == clean_name for item in st.session_state.items_dataset):
-                    st.warning(f"「{clean_name}」已經存在於清單中，請直接在下方大表修改即可。")
-                else:
-                    new_item = {
-                        "品名": clean_name,
-                        "單位": clean_unit,
-                        "安全庫存": int(new_safety),
-                        "p1": int(new_qty), "p2": int(new_qty), "u1": 0,
-                        "p3": int(new_qty), "u2": 0, "p4": int(new_qty), "u3": 0,
-                        "p5": int(new_qty), "u4": 0, "p6": int(new_qty), "u5": 0,
-                        "p7": int(new_qty), "u6": 0,
-                        "總使用量": 0,
-                        "有限期限/數量": new_exp.strip() if new_exp.strip() else "-",
-                        "最後盤點日期": new_date.strftime("%Y-%m-%d"),
-                    }
-                    st.session_state.items_dataset.append(new_item)
-                    ok, msg = save_data(st.session_state.items_dataset)
-                    if ok:
-                        st.success(f"🎉 已新增 **{clean_name}**（{new_qty} {clean_unit}）— {msg}")
-                    else:
-                        st.warning(msg)
-                    st.rerun()
-
-    st.divider()
-
-    # 📋 全品項批次盤點大表（像 Excel 一樣直接編輯）
-    dataset = st.session_state.items_dataset
-    if not dataset:
-        st.warning("目前讀取不到資料，請確認 Google 試算表連線或權限設定。")
-    else:
-        col_search, col_auto = st.columns([2, 2])
-        with col_search:
-            search_kw = st.text_input("🔍 快速搜尋品名（選填，留空顯示全部）", placeholder="輸入關鍵字篩選，例如：棉棒、紙膠...")
-        with col_auto:
-            auto_date = st.checkbox(f"儲存時，自動將有修改列的「最後盤點日期」更新為今天（{today_str}）", value=True)
-
-        # 建立供編輯的 DataFrame（記錄原始 index 以便對應回 dataset）
-        edit_rows = []
-        for idx, item in enumerate(dataset):
-            name = str(item.get("品名", ""))
-            if search_kw and search_kw.lower() not in name.lower():
-                continue
-            edit_rows.append({
-                "_idx": idx,
-                "品名": name,
-                "單位": str(item.get("單位", "")),
-                "現有庫存": int(item.get("p7", item.get("p1", 0)) or 0),
-                "安全庫存": int(item.get("安全庫存", 0) or 0),
-                "有限期限/數量": str(item.get("有限期限/數量", "-")),
-                "最後盤點日期": str(item.get("最後盤點日期", "") or today_str),
-            })
-
-        df_edit = pd.DataFrame(edit_rows)
-
-        with st.form("batch_edit_form"):
-            edited_df = st.data_editor(
-                df_edit,
-                use_container_width=True,
-                hide_index=True,
-                height=520,
-                disabled=["_idx", "品名", "單位"],
-                column_config={
-                    "_idx": None,  # 隱藏內部索引欄
-                    "品名": st.column_config.TextColumn("品名", width="medium"),
-                    "單位": st.column_config.TextColumn("單位", width="small"),
-                    "現有庫存": st.column_config.NumberColumn("現有庫存", min_value=0, step=1, format="%d"),
-                    "安全庫存": st.column_config.NumberColumn("安全庫存", min_value=0, step=1, format="%d"),
-                    "有限期限/數量": st.column_config.TextColumn("有限期限/數量 (多批號用 | 或換行分隔)", width="large"),
-                    "最後盤點日期": st.column_config.TextColumn("最後盤點日期 (YYYY-MM-DD)", width="small"),
-                },
-            )
-
-            submitted = st.form_submit_button("💾 一次儲存所有變更並雙向同步回 Google 試算表", type="primary")
-            if submitted:
-                changed_count = 0
-                for i in range(len(edited_df)):
-                    orig_idx = int(edited_df.iloc[i]["_idx"])
-                    new_qty = int(edited_df.iloc[i]["現有庫存"])
-                    new_safety = int(edited_df.iloc[i]["安全庫存"])
-                    new_exp = str(edited_df.iloc[i]["有限期限/數量"]).strip() or "-"
-                    new_date = str(edited_df.iloc[i]["最後盤點日期"]).strip() or today_str
-
-                    old_qty = int(dataset[orig_idx].get("p7", dataset[orig_idx].get("p1", 0)) or 0)
-                    old_safety = int(dataset[orig_idx].get("安全庫存", 0) or 0)
-                    old_exp = str(dataset[orig_idx].get("有限期限/數量", "-")).strip() or "-"
-                    old_date = str(dataset[orig_idx].get("最後盤點日期", "")).strip()
-
-                    is_changed = (
-                        new_qty != old_qty
-                        or new_safety != old_safety
-                        or new_exp != old_exp
-                        or new_date != old_date
-                    )
-
-                    if is_changed:
-                        dataset[orig_idx]["p7"] = new_qty
-                        dataset[orig_idx]["安全庫存"] = new_safety
-                        dataset[orig_idx]["有限期限/數量"] = new_exp
-                        dataset[orig_idx]["最後盤點日期"] = today_str if (auto_date and new_date == old_date) else new_date
-                        changed_count += 1
-
-                if changed_count == 0:
-                    st.info("沒有偵測到任何修改。")
-                else:
-                    st.session_state.items_dataset = dataset
-                    ok, msg = save_data(dataset)
-                    if ok:
-                        st.success(f"✅ 已批次更新 **{changed_count}** 項衛材 — {msg}")
-                    else:
-                        st.warning(msg)
-                    st.rerun()
-
-# ==========================================
-# 頁面 3：手動寄送預警測試
-# ==========================================
-elif menu == "📧 手動寄送預警測試":
-    st.title("📧 手動寄送預警信測試")
-
-    default_sender = st.secrets.get("SENDER_EMAIL", "zbzbsf@gm.ntpu.edu.tw") if hasattr(st, "secrets") else "zbzbsf@gm.ntpu.edu.tw"
-    default_recipient = st.secrets.get("RECIPIENT_EMAIL", "health@mail.ntpu.edu.tw") if hasattr(st, "secrets") else "health@mail.ntpu.edu.tw"
+                    st.error("請
