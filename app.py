@@ -1,4 +1,4 @@
- import streamlit as st
+import streamlit as st
 import pandas as pd
 import datetime
 from core import load_data, save_data, get_expiry_status, get_stock_status, send_smtp_email
