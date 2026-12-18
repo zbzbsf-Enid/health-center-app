@@ -85,3 +85,6 @@ if menu == "📊 庫存與效期總覽":
                 | df_view["庫存狀態"].str.contains("歸零|低於安全庫存")
             ]
         elif filter_opt == "只看已過期":
+            df_view = df_view[df_view["效期狀態"].str.contains("已過期")]
+        elif filter_opt == "只看低於安全庫存":
+            df_view = df_view[df_view["庫存狀態"].str.contains("歸零|低於安全庫存")]
