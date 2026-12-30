@@ -59,9 +59,9 @@ def main():
         lines.append("")
 
     if yellow_items:
-        lines.append(f"🟡 【黃燈 - 6個月內到期，貼色貼優先領用】（共 {len(yellow_items)} 筆）")
+        lines.append(f"⚠️ 【黃燈 - 6個月內到期，貼色貼優先領用】（共 {len(yellow_items)} 筆）")
         for r in yellow_items:
-            lines.append(f"  - {r['品名']}｜效期：{r['有效日期']}（剩 {r['剩餘天數']} 天）｜數量：{r['批號數量']}")
+            lines.append(f"  - {str(item['品名']).replace('\n', ' ')} | 效期：{item['效期']} | 數量：{item['數量']}")
         lines.append("")
 
     if low_stock_items:
