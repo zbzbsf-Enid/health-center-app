@@ -8,6 +8,10 @@ from core import (
     get_taiwan_today,
     send_smtp_email,
     generate_a4_html_report,
+    is_ignore_expiry_item,
+    parse_expiry_batches,
+    get_fefo_summary_rows,
+    USAGE_MONTH_LABELS,
 )
 
 st.set_page_config(page_title="衛保組衛材管理系統", page_icon="🏥", layout="wide")
@@ -18,7 +22,7 @@ if "items_dataset" not in st.session_state:
 st.sidebar.title("🏥 北大衛保組")
 menu = st.sidebar.radio(
     "功能選單",
-    ["📊 庫存與效期總覽", "📝 每月盤點與進出登記", "📧 手動寄送預警測試"],
+    ["📊 庫存與效期總覽", "🚀 先進先出 (FEFO) 領用排序", "📝 每月盤點與進出登記", "📧 手動寄送預警測試"],
 )
 
 if st.sidebar.button("🔄 從 Google 試算表重新同步"):
@@ -27,11 +31,11 @@ if st.sidebar.button("🔄 從 Google 試算表重新同步"):
     st.rerun()
 
 # ==========================================
-# 頁面 1：庫存與效期總覽（含 A4 彩色報表下載）
+# 頁面 1：庫存與效期總覽（含 A4 橫式彩色報表下載）
 # ==========================================
 if menu == "📊 庫存與效期總覽":
-    st.title("📊 衛材庫存與效期總覽")
-    st.caption("資料來源：Google 試算表雙向即時同步")
+    st.title("📊 衛材庫存與效期總覽（115學年度第1學期）")
+    st.caption("資料來源：115年衛材統計數量(主要).xlsx / Google 試算表雙向即時同步（三角巾、紙膠帶等免效期品項自動忽略）")
 
     dataset = st.session_state.items_dataset
     if not dataset:
@@ -43,10 +47,11 @@ if menu == "📊 庫存與效期總覽":
         low_stock_count = 0
 
         for item in dataset:
-            qty = item.get("p7", item.get("p1", 0))
+            qty = item.get("p7", item.get("p4", item.get("p1", 0)))
             safety = item.get("安全庫存", 0)
             exp_str = item.get("有限期限/數量", "-")
-            exp_status, days = get_expiry_status(exp_str)
+            ignore_exp = is_ignore_expiry_item(item)
+            exp_status, days = get_expiry_status(exp_str, ignore_expiry=ignore_exp)
             stock_status = get_stock_status(qty, safety)
 
             if "已過期" in exp_status:
@@ -56,16 +61,21 @@ if menu == "📊 庫存與效期總覽":
             if "歸零" in stock_status or "低於安全庫存" in stock_status:
                 low_stock_count += 1
 
-            rows.append({
+            row_data = {
                 "品名": item.get("品名", ""),
                 "現有庫存": qty,
                 "單位": item.get("單位", ""),
                 "安全庫存": safety,
                 "庫存狀態": stock_status,
                 "效期狀態": exp_status,
+                "學期總使用量": item.get("總使用量", 0),
                 "有效期限/數量": str(exp_str).replace("\n", " | "),
+                "新增日期": item.get("新增日期", "-") or "-",
                 "最後盤點日期": item.get("最後盤點日期", "-"),
-            })
+            }
+            for i, lbl in enumerate(USAGE_MONTH_LABELS, start=1):
+                row_data[f"{lbl}使用"] = item.get(f"u{i}", 0)
+            rows.append(row_data)
 
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("總衛材品項數", len(rows))
@@ -92,12 +102,12 @@ if menu == "📊 庫存與效期總覽":
         st.dataframe(df_view, use_container_width=True, hide_index=True)
 
         st.divider()
-        st.subheader("🖨️ A4 彩色報表自動生成")
+        st.subheader("🖨️ A4 橫式彩色報表自動生成（含 115/8～116/1 每月消耗、學期總消耗、新增日期與忽略效期標示）")
         report_date_str = get_taiwan_today().strftime("%Y-%m-%d")
         a4_html = generate_a4_html_report(dataset, report_date_str)
 
         st.download_button(
-            label="📥 下載 A4 彩色報表（開啟後可一鍵列印或另存 PDF）",
+            label="📥 下載 A4 橫式彩色報表（開啟後可一鍵列印或另存 PDF）",
             data=a4_html.encode("utf-8"),
             file_name=f"北大衛保組_衛材盤點報表_{report_date_str}.html",
             mime="text/html",
@@ -105,11 +115,78 @@ if menu == "📊 庫存與效期總覽":
         )
 
 # ==========================================
+# 頁面 2：先進先出 (FEFO) 領用排序
+# ==========================================
+elif menu == "🚀 先進先出 (FEFO) 領用排序":
+    st.title("🚀 先進先出 (FEFO) 批號效期領用排序")
+    st.caption("自動將 Google 試算表『有限期限/數量』欄位拆解為獨立批號，並依有效日期由舊到新排列，協助現場落實先到期先出。")
+
+    dataset = st.session_state.items_dataset
+    if not dataset:
+        st.warning("目前讀取不到資料，請確認 Google 試算表連線或權限設定。")
+    else:
+        fefo_rows = get_fefo_summary_rows(dataset)
+        df_fefo = pd.DataFrame(fefo_rows)
+
+        if df_fefo.empty:
+            st.info("目前沒有可解析的批號效期資料。")
+        else:
+            black_cnt = (df_fefo["效期燈號"] == "⚫ 黑燈 (已過期)").sum()
+            red_cnt = (df_fefo["效期燈號"] == "🔴 紅燈 (3個月內)").sum()
+            yellow_cnt = (df_fefo["效期燈號"] == "🟡 黃燈 (6個月內)").sum()
+            green_cnt = (df_fefo["效期燈號"] == "🟢 綠燈 (安全)").sum()
+
+            c1, c2, c3, c4 = st.columns(4)
+            c1.metric("⚫ 黑燈（已過期）", f"{black_cnt} 筆", "立即下架隔離")
+            c2.metric("🔴 紅燈（3個月內）", f"{red_cnt} 筆", "最優先領用/退換")
+            c3.metric("🟡 黃燈（6個月內）", f"{yellow_cnt} 筆", "貼色貼優先領用")
+            c4.metric("🟢 綠燈（安全）", f"{green_cnt} 筆", "正常儲放")
+
+            st.divider()
+            col_f1, col_f2 = st.columns([2, 2])
+            with col_f1:
+                light_options = [
+                    "⚫ 黑燈 (已過期)",
+                    "🔴 紅燈 (3個月內)",
+                    "🟡 黃燈 (6個月內)",
+                    "🟢 綠燈 (安全)",
+                    "⚪ 效期不限 (忽略)",
+                    "⚪ 無效期/備註",
+                ]
+                selected_lights = st.multiselect(
+                    "篩選效期燈號",
+                    options=light_options,
+                    default=["⚫ 黑燈 (已過期)", "🔴 紅燈 (3個月內)", "🟡 黃燈 (6個月內)", "🟢 綠燈 (安全)"],
+                )
+            with col_f2:
+                keyword = st.text_input("搜尋品名關鍵字", placeholder="例如：棉棒、膠帶、血糖試紙")
+
+            filtered = df_fefo[df_fefo["效期燈號"].isin(selected_lights)].copy()
+            if keyword.strip():
+                filtered = filtered[filtered["品名"].str.contains(keyword.strip(), case=False, na=False)]
+
+            st.markdown(f"**共篩選出 {len(filtered)} 筆批號（預設由最早到期排到最晚）：**")
+            st.dataframe(
+                filtered[["效期燈號", "有效日期", "剩餘天數", "品名", "批號數量", "單位", "FEFO建議動作", "原始文字"]],
+                use_container_width=True,
+                hide_index=True,
+            )
+
+            csv_bytes = filtered.to_csv(index=False, encoding="utf-8-sig").encode("utf-8-sig")
+            st.download_button(
+                label="📥 下載目前 FEFO 排序清單 (CSV)",
+                data=csv_bytes,
+                file_name=f"衛材_FEFO領用排序_{get_taiwan_today().strftime('%Y%m%d')}.csv",
+                mime="text/csv",
+            )
+
+
+# ==========================================
 # 頁面 2：每月盤點與進出登記（Excel 大表批次編輯版）
 # ==========================================
 elif menu == "📝 每月盤點與進出登記":
     st.title("📝 每月盤點與進出登記")
-    st.caption("像 Excel 一樣直接在表格內點選修改數量、效期與日期，改完後按一次「儲存」即可全部同步回 Google 試算表！")
+    st.caption("像 Excel 一樣直接在表格內點選修改數量、各月使用量 (115/8~116/1)、效期、忽略效期與日期，按一次「儲存」即可全部同步回 Google 試算表！")
 
     today_tw = get_taiwan_today()
     today_str = today_tw.strftime("%Y-%m-%d")
@@ -120,16 +197,17 @@ elif menu == "📝 每月盤點與進出登記":
             with nc1:
                 new_name = st.text_input("衛材品名 *", placeholder="例如：3M 防水貼布")
                 new_unit = st.text_input("單位 *", placeholder="例如：盒、包、捲")
+                new_ignore_exp = st.checkbox("忽略效期（過期沒關係，如三角巾、紙膠帶）", value=False)
             with nc2:
                 new_qty = st.number_input("初始現有庫存量", min_value=0, value=0)
                 new_safety = st.number_input("安全庫存警戒值", min_value=0, value=5)
-                new_date = st.date_input("📅 建檔/盤點日期", value=today_tw)
+                new_date = st.date_input("📅 新增/建檔日期", value=today_tw)
             with nc3:
                 new_exp = st.text_area(
                     "有效期限/數量 (選填)",
                     value="-",
                     height=100,
-                    help="格式：YYYYMMDD/數量，多批號請換行；無效期請填 -",
+                    help="支援格式：2028年2月10日x1包、2028年2月x1盒、YYYYMMDD/數量",
                 )
 
             if st.form_submit_button("✅ 確認新增並同步至 Google 試算表"):
@@ -140,6 +218,8 @@ elif menu == "📝 每月盤點與進出登記":
                 elif any(item.get("品名") == clean_name for item in st.session_state.items_dataset):
                     st.warning(f"「{clean_name}」已經存在於清單中，請直接在下方大表修改即可。")
                 else:
+                    date_str = new_date.strftime("%Y-%m-%d")
+                    auto_ignore = new_ignore_exp or is_ignore_expiry_item({"品名": clean_name})
                     new_item = {
                         "品名": clean_name,
                         "單位": clean_unit,
@@ -150,7 +230,9 @@ elif menu == "📝 每月盤點與進出登記":
                         "p7": int(new_qty), "u6": 0,
                         "總使用量": 0,
                         "有限期限/數量": new_exp.strip() if new_exp.strip() else "-",
-                        "最後盤點日期": new_date.strftime("%Y-%m-%d"),
+                        "最後盤點日期": date_str,
+                        "新增日期": date_str,
+                        "忽略效期": "是" if auto_ignore else "否",
                     }
                     st.session_state.items_dataset.append(new_item)
                     ok, msg = save_data(st.session_state.items_dataset)
@@ -181,9 +263,11 @@ elif menu == "📝 每月盤點與進出登記":
                 "_idx": idx,
                 "品名": name,
                 "單位": str(item.get("單位", "")),
-                "現有庫存": int(item.get("p7", item.get("p1", 0)) or 0),
+                "現有庫存": int(item.get("p7", item.get("p4", item.get("p1", 0))) or 0),
                 "安全庫存": int(item.get("安全庫存", 0) or 0),
+                "忽略效期": is_ignore_expiry_item(item),
                 "有限期限/數量": str(item.get("有限期限/數量", "-")),
+                "新增日期": str(item.get("新增日期", "-") or "-"),
                 "最後盤點日期": str(item.get("最後盤點日期", "") or today_str),
             })
 
@@ -202,7 +286,9 @@ elif menu == "📝 每月盤點與進出登記":
                     "單位": st.column_config.TextColumn("單位", width="small"),
                     "現有庫存": st.column_config.NumberColumn("現有庫存", min_value=0, step=1, format="%d"),
                     "安全庫存": st.column_config.NumberColumn("安全庫存", min_value=0, step=1, format="%d"),
+                    "忽略效期": st.column_config.CheckboxColumn("忽略效期", help="勾選後過期不會跳出紅字警報"),
                     "有限期限/數量": st.column_config.TextColumn("有限期限/數量 (多批號用 | 或換行分隔)", width="large"),
+                    "新增日期": st.column_config.TextColumn("新增日期 (YYYY-MM-DD)", width="small"),
                     "最後盤點日期": st.column_config.TextColumn("最後盤點日期 (YYYY-MM-DD)", width="small"),
                 },
             )
@@ -214,25 +300,33 @@ elif menu == "📝 每月盤點與進出登記":
                     orig_idx = int(edited_df.iloc[i]["_idx"])
                     new_qty = int(edited_df.iloc[i]["現有庫存"])
                     new_safety = int(edited_df.iloc[i]["安全庫存"])
+                    new_ignore = bool(edited_df.iloc[i]["忽略效期"])
                     new_exp = str(edited_df.iloc[i]["有限期限/數量"]).strip() or "-"
+                    new_add_date = str(edited_df.iloc[i]["新增日期"]).strip() or "-"
                     new_date = str(edited_df.iloc[i]["最後盤點日期"]).strip() or today_str
 
-                    old_qty = int(dataset[orig_idx].get("p7", dataset[orig_idx].get("p1", 0)) or 0)
+                    old_qty = int(dataset[orig_idx].get("p7", dataset[orig_idx].get("p4", dataset[orig_idx].get("p1", 0))) or 0)
                     old_safety = int(dataset[orig_idx].get("安全庫存", 0) or 0)
+                    old_ignore = is_ignore_expiry_item(dataset[orig_idx])
                     old_exp = str(dataset[orig_idx].get("有限期限/數量", "-")).strip() or "-"
+                    old_add_date = str(dataset[orig_idx].get("新增日期", "-") or "-").strip()
                     old_date = str(dataset[orig_idx].get("最後盤點日期", "")).strip()
 
                     is_changed = (
                         new_qty != old_qty
                         or new_safety != old_safety
+                        or new_ignore != old_ignore
                         or new_exp != old_exp
+                        or new_add_date != old_add_date
                         or new_date != old_date
                     )
 
                     if is_changed:
                         dataset[orig_idx]["p7"] = new_qty
                         dataset[orig_idx]["安全庫存"] = new_safety
+                        dataset[orig_idx]["忽略效期"] = "是" if new_ignore else "否"
                         dataset[orig_idx]["有限期限/數量"] = new_exp
+                        dataset[orig_idx]["新增日期"] = new_add_date
                         dataset[orig_idx]["最後盤點日期"] = today_str if (auto_date and new_date == old_date) else new_date
                         changed_count += 1
 
@@ -265,11 +359,12 @@ elif menu == "📧 手動寄送預警測試":
             alerts = []
             for item in dataset:
                 name = item.get("品名", "")
-                qty = item.get("p7", item.get("p1", 0))
+                qty = item.get("p7", item.get("p4", item.get("p1", 0)))
                 safety = item.get("安全庫存", 0)
-                exp_status, _ = get_expiry_status(item.get("有限期限/數量", "-"))
+                ignore_exp = is_ignore_expiry_item(item)
+                exp_status, _ = get_expiry_status(item.get("有限期限/數量", "-"), ignore_expiry=ignore_exp)
                 stock_status = get_stock_status(qty, safety)
-                if "正常" not in exp_status or "充足" not in stock_status:
+                if ("正常" not in exp_status and "效期不限" not in exp_status) or "充足" not in stock_status:
                     alerts.append(f"- {name} | 庫存: {qty} ({stock_status}) | 效期: {exp_status}")
 
             body = f"【衛保組衛材預警測試】\n盤點掃描日期：{get_taiwan_today()}\n\n"
