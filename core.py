@@ -11,7 +11,7 @@ import gspread
 from google.oauth2.service_account import Credentials
 
 DATA_FILE = "inventory_data.json"
-SHEET_ID = "12gjsQ8Zh3Ozf4_k9tFn_r2XMj4EEOFXwo2NppOhrZ90"
+SHEET_ID = "1vDdKre5CWWa7MVTyuj8xVYxhbL9hAHeTSsefe7JX7v8"
 SHEET_NAME = "items"
 
 SCOPES = [
