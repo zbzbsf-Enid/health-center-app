@@ -16,6 +16,29 @@ from core import (
 
 st.set_page_config(page_title="衛保組衛材管理系統", page_icon="🏥", layout="wide")
 
+
+def show_centered_dataframe(df, center_cols, height=None):
+    """統一將指定的統計數字欄位轉為整數並置中顯示（含表頭）"""
+    display_df = df.copy()
+    valid_cols = [col for col in center_cols if col in display_df.columns]
+
+    for col in valid_cols:
+        display_df[col] = pd.to_numeric(display_df[col], errors="coerce").fillna(0).astype(int)
+
+    styled_df = (
+        display_df.style
+        .set_properties(subset=valid_cols, **{"text-align": "center"})
+        .set_table_styles([
+            {"selector": "th", "props": [("text-align", "center")]}
+        ])
+    )
+
+    kwargs = {"use_container_width": True, "hide_index": True}
+    if height is not None:
+        kwargs["height"] = height
+    st.dataframe(styled_df, **kwargs)
+
+
 if "items_dataset" not in st.session_state:
     st.session_state.items_dataset = load_data()
 
@@ -99,7 +122,11 @@ if menu == "📊 庫存與效期總覽":
         elif filter_opt == "只看低於安全庫存":
             df_view = df_view[df_view["庫存狀態"].str.contains("歸零|低於安全庫存")]
 
-        st.dataframe(df_view, use_container_width=True, hide_index=True)
+        # 統一置中所有統計數字欄位（庫存、安全庫存、學期總使用量、各月使用量）
+        stat_cols = ["現有庫存", "安全庫存", "學期總使用量"] + [
+            col for col in df_view.columns if "使用" in str(col)
+        ]
+        show_centered_dataframe(df_view, stat_cols)
 
         st.divider()
         st.subheader("🖨️ A4 橫式彩色報表自動生成（含 115/8～116/1 每月消耗、學期總消耗、新增日期與忽略效期標示）")
@@ -166,10 +193,9 @@ elif menu == "🚀 先進先出 (FEFO) 領用排序":
                 filtered = filtered[filtered["品名"].str.contains(keyword.strip(), case=False, na=False)]
 
             st.markdown(f"**共篩選出 {len(filtered)} 筆批號（預設由最早到期排到最晚）：**")
-            st.dataframe(
+            show_centered_dataframe(
                 filtered[["效期燈號", "有效日期", "剩餘天數", "品名", "批號數量", "單位", "FEFO建議動作", "原始文字"]],
-                use_container_width=True,
-                hide_index=True,
+                ["剩餘天數", "批號數量"],
             )
 
             csv_bytes = filtered.to_csv(index=False, encoding="utf-8-sig").encode("utf-8-sig")
@@ -182,7 +208,7 @@ elif menu == "🚀 先進先出 (FEFO) 領用排序":
 
 
 # ==========================================
-# 頁面 2：每月盤點與進出登記（Excel 大表批次編輯版）
+# 頁面 3：每月盤點與進出登記（Excel 大表批次編輯版）
 # ==========================================
 elif menu == "📝 每月盤點與進出登記":
     st.title("📝 每月盤點與進出登記")
@@ -342,7 +368,7 @@ elif menu == "📝 每月盤點與進出登記":
                     st.rerun()
 
 # ==========================================
-# 頁面 3：手動寄送預警測試
+# 頁面 4：手動寄送預警測試
 # ==========================================
 elif menu == "📧 手動寄送預警測試":
     st.title("📧 手動寄送預警信測試")
