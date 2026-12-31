@@ -47,6 +47,10 @@ def main():
         print("⚠️ 讀取不到衛材資料，本次略過寄信。")
         return
 
+    # 除錯用：印出試算表實際欄位名稱與第一筆資料
+    print("試算表實際欄位名稱：", list(records[0].keys()))
+    print("第一筆資料範例：", records[0])
+
     today = date.today()
     today_str = today.strftime("%Y-%m-%d")
 
